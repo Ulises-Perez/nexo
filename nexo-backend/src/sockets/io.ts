@@ -1,6 +1,7 @@
 import { Server } from 'socket.io';
 import { prisma } from '../db/prisma';
-import { invalidateSendContext, removeSocketFromVoice } from './index';
+import { invalidateSendContext } from '../lib/permissions';
+import { removeSocketFromVoice } from './index';
 import { getVoiceParticipant } from './voiceState';
 
 // Global reference to the Socket.io server for emitting from REST controllers
@@ -45,11 +46,10 @@ export const emitJoinCommunityRoom = (userId: string, communityId: string) => {
 // severs every realtime tie: cached send permission, voice session and the
 // channel/community rooms of that community.
 export const emitRemovedFromCommunity = async (userId: string, communityId: string, reason: 'kick' | 'ban' | 'deleted') => {
+    invalidateSendContext(userId);
     if (!io) return;
     const server = io;
     server.to(`user:${userId}`).emit('removed_from_community', { communityId, reason });
-
-    invalidateSendContext(userId);
 
     try {
         const channels = await prisma.channel.findMany({

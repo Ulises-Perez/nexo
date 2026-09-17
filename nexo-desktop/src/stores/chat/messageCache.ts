@@ -90,6 +90,13 @@ export function useMessageCache(deps: MessageCacheDeps) {
     // Guard contra cargas concurrentes de páginas más antiguas (por canal).
     const loadingOlder = new Set<string>();
 
+    // Per-channel: cuándo se completó el último fetch/revalidate exitoso
+    // (epoch ms). fetchMessages salta el GET de revalidación en un cache-hit
+    // si ya se trajo hace <5s — evita un GET redundante justo después de que
+    // dms.openDM sembró la página vía seedFetchedMessages.
+    const lastFetchedAt = ref<Map<string, number>>(new Map());
+    const REVALIDATE_FRESH_MS = 5_000;
+
     // Envíos optimistas en vuelo, por clientNonce. Permite reconciliar (o marcar
     // como fallido) el eco local cuando llega el ack o el evento new_message.
     const pendingSends = new Map<string, { channelId: string }>();
@@ -97,11 +104,13 @@ export function useMessageCache(deps: MessageCacheDeps) {
     // Merges two message lists into one ascending-by-createdAt list,
     // deduplicating by id — when both lists carry the same id, the entry from
     // `b` wins. A page is at most PAGE_SIZE (50) rows, so a plain
-    // filter+concat+sort is plenty cheap.
+    // filter+concat+sort is plenty cheap. `createdAt` is parsed once per row
+    // up front (into an id->ts map) instead of twice per comparator call.
     const mergeById = (a: ChatMessage[], b: ChatMessage[]): ChatMessage[] => {
         const idsInB = new Set(b.map(m => m.id));
-        return [...a.filter(m => !idsInB.has(m.id)), ...b]
-            .sort((x, y) => Date.parse(x.createdAt) - Date.parse(y.createdAt));
+        const merged = [...a.filter(m => !idsInB.has(m.id)), ...b];
+        const ts = new Map(merged.map(m => [m.id, Date.parse(m.createdAt)]));
+        return merged.sort((x, y) => ts.get(x.id)! - ts.get(y.id)!);
     };
 
     // Un eco optimista en vuelo tiene id sintético (`pending-<nonce>`) que
@@ -164,6 +173,7 @@ export function useMessageCache(deps: MessageCacheDeps) {
     // Apply a freshly-fetched message list to the cache and the DM preview.
     const applyFetchedMessages = (channelId: string, data: ChatMessage[]) => {
         touchCacheEntry(channelId, data);
+        lastFetchedAt.value.set(channelId, Date.now());
 
         // Update last message preview from fetched messages (active DM only)
         if (data.length > 0 && activeDMUser.value && channelId === activeChannelId.value) {
@@ -177,6 +187,16 @@ export function useMessageCache(deps: MessageCacheDeps) {
         }
     };
 
+    // Seeds the cache with a page fetched OUTSIDE fetchMessages — currently
+    // just dms.openDM consuming the first page P1(j) now returns from
+    // POST /friends/dm/:id. Reuses applyFetchedMessages so lastFetchedAt (and
+    // the DM preview) stay consistent with the normal fetch path, and sets
+    // hasMoreOlder the same way fetchMessages' cache-miss branch does.
+    const seedFetchedMessages = (channelId: string, data: ChatMessage[]) => {
+        applyFetchedMessages(channelId, data);
+        hasMoreOlder.value.set(channelId, data.length === PAGE_SIZE);
+    };
+
     // Stale-while-revalidate: if the channel is already cached, serve it
     // immediately (the computed `messages` reflects it as soon as the channel is
     // active) and refresh in the background. On a cache miss, show the loading
@@ -188,9 +208,14 @@ export function useMessageCache(deps: MessageCacheDeps) {
         const cached = messageCache.value.get(channelId);
 
         if (cached) {
-            // Cache hit: keep the entry warm and revalidate detached.
+            // Cache hit: keep the entry warm and revalidate detached, unless
+            // it was already fetched moments ago (e.g. just seeded by
+            // dms.openDM) — the cache is served instantly either way.
             touchCacheEntry(channelId, cached);
-            void revalidateMessages(channelId);
+            const fetchedAt = lastFetchedAt.value.get(channelId);
+            if (!fetchedAt || Date.now() - fetchedAt >= REVALIDATE_FRESH_MS) {
+                void revalidateMessages(channelId);
+            }
             return;
         }
 
@@ -326,6 +351,7 @@ export function useMessageCache(deps: MessageCacheDeps) {
             }
         }
         if (message.clientNonce) pendingSends.delete(message.clientNonce);
+        schedulePersistMessages();
     };
 
     const applyMessageUpdated = (message: ChatMessage) => {
@@ -335,6 +361,7 @@ export function useMessageCache(deps: MessageCacheDeps) {
         if (index !== -1) {
             cached[index] = message;
         }
+        schedulePersistMessages();
     };
 
     const applyMessageDeleted = (data: { messageId: string; channelId: string }) => {
@@ -354,9 +381,11 @@ export function useMessageCache(deps: MessageCacheDeps) {
             for (const id of channelIds) {
                 messageCache.value.delete(id);
                 hasMoreOlder.value.delete(id);
+                lastFetchedAt.value.delete(id);
             }
         } else {
             messageCache.value.clear();
+            lastFetchedAt.value.clear();
         }
     };
 
@@ -372,6 +401,7 @@ export function useMessageCache(deps: MessageCacheDeps) {
 
         messageCache.value.clear();
         hasMoreOlder.value.clear();
+        lastFetchedAt.value.clear();
         loadingChannels.value.clear();
 
         clearPersistedCache(MESSAGE_CACHE_KEY);
@@ -385,6 +415,7 @@ export function useMessageCache(deps: MessageCacheDeps) {
         isLoadingHistory,
         fetchMessages,
         revalidateMessages,
+        seedFetchedMessages,
         loadOlderMessages,
         addOptimisticMessage,
         registerPendingSend,

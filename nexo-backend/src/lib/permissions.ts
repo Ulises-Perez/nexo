@@ -105,42 +105,6 @@ export function canManageRole(actor: MemberContext, actorHighest: number, rolePo
     return rolePosition < actorHighest;
 }
 
-// Whether `userId` can access `channelId`: DM channels require being one of the
-// two conversation participants; community channels require membership.
-// Deliberately does NOT catch DB errors: a transient failure (e.g. Postgres
-// restarting) must propagate instead of being mistaken for "access denied".
-export async function isUserMemberOfChannel(userId: string, channelId: string): Promise<boolean> {
-    const channel = await prisma.channel.findUnique({
-        where: { id: channelId },
-        include: {
-            category: {
-                include: {
-                    community: {
-                        include: {
-                            members: {
-                                where: { userId }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    });
-
-    if (!channel) return false;
-
-    if (channel.type === 'dm') {
-        const conversation = await prisma.conversation.findUnique({
-            where: { channelId },
-            select: { userAId: true, userBId: true }
-        });
-        if (!conversation) return false;
-        return conversation.userAId === userId || conversation.userBId === userId;
-    }
-
-    return channel.category?.community?.members?.some(m => m.userId === userId) ?? false;
-}
-
 // Resuelve la comunidad a la que pertenece un canal (null para canales DM)
 export async function getCommunityIdOfChannel(channelId: string): Promise<string | null> {
     const channel = await prisma.channel.findUnique({
@@ -149,4 +113,82 @@ export async function getCommunityIdOfChannel(channelId: string): Promise<string
     });
     return channel?.category?.communityId ?? null;
 }
+
+// Access-check + delivery target for send_message, collapsed into a single
+// query (one lookup covers both DM participants and community membership).
+export type SendContext =
+    | { kind: 'dm'; userAId: string; userBId: string }
+    | { kind: 'community'; communityId: string };
+
+// This is on the hottest paths in the app (every message send, every
+// join_channel/GET messages), so a valid result is cached briefly in memory
+// to skip the DB round trip on consecutive calls. Only VALID contexts are
+// cached (never null/denied), so someone freshly added to a channel isn't
+// stuck failing for the TTL window. Trade-off: someone removed from a
+// channel can still send/access it for up to SEND_CONTEXT_TTL_MS afterwards.
+const sendContextCache = new Map<string, { ctx: SendContext; expiresAt: number }>();
+const SEND_CONTEXT_TTL_MS = 30_000;
+
+// Periodic purge of expired entries — without this the Map grows unbounded
+// (one entry per userId:channelId pair ever seen), since reads only skip
+// expired entries instead of deleting them.
+const SEND_CONTEXT_PURGE_INTERVAL_MS = 5 * 60_000;
+setInterval(() => {
+    const now = Date.now();
+    for (const [key, entry] of sendContextCache) {
+        if (entry.expiresAt <= now) sendContextCache.delete(key);
+    }
+}, SEND_CONTEXT_PURGE_INTERVAL_MS).unref();
+
+// Drops every cached context of a user (keys are `${userId}:${channelId}`) so
+// a kicked/banned member cannot keep sending/accessing for the remaining TTL.
+export function invalidateSendContext(userId: string): void {
+    const prefix = `${userId}:`;
+    for (const key of sendContextCache.keys()) {
+        if (key.startsWith(prefix)) sendContextCache.delete(key);
+    }
+}
+
+export async function getChannelSendContext(userId: string, channelId: string): Promise<SendContext | null> {
+    const cacheKey = `${userId}:${channelId}`;
+    const cached = sendContextCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) return cached.ctx;
+
+    const channel = await prisma.channel.findUnique({
+        where: { id: channelId },
+        select: {
+            type: true,
+            conversation: { select: { userAId: true, userBId: true } },
+            category: {
+                select: {
+                    communityId: true,
+                    community: { select: { members: { where: { userId }, select: { userId: true } } } }
+                }
+            }
+        }
+    });
+    if (!channel) return null;
+
+    let ctx: SendContext | null = null;
+    if (channel.type === 'dm') {
+        const conv = channel.conversation;
+        if (conv && (conv.userAId === userId || conv.userBId === userId)) {
+            ctx = { kind: 'dm', userAId: conv.userAId, userBId: conv.userBId };
+        }
+    } else {
+        const communityId = channel.category?.communityId;
+        if (communityId && (channel.category?.community?.members?.length ?? 0) > 0) {
+            ctx = { kind: 'community', communityId };
+        }
+    }
+
+    if (ctx) sendContextCache.set(cacheKey, { ctx, expiresAt: Date.now() + SEND_CONTEXT_TTL_MS });
+    return ctx;
+}
+
+// `getChannelSendContext` only ever encodes membership (DM participant or
+// community member) — it never adds a stricter, send-specific check on top —
+// so a plain access check (join_channel, GET messages) can reuse the exact
+// same cached lookup instead of a second cache/query path.
+export const getChannelAccessContext = getChannelSendContext;
 

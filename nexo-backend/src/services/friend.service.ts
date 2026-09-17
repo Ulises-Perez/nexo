@@ -6,6 +6,7 @@ import { prisma } from '../db/prisma';
 import { badRequest, conflict, forbidden, notFound, isPrismaError } from '../lib/errors';
 import { normalizePair, pairWhere } from '../lib/pairs';
 import { USER_SUMMARY_SELECT } from '../lib/selects';
+import * as channelService from './channel.service';
 import {
     emitFriendRequestReceived,
     emitFriendRequestAccepted,
@@ -29,7 +30,7 @@ export async function sendRequest(senderId: string, receiverId: string) {
         throw badRequest('Cannot send a friend request to yourself');
     }
 
-    const receiver = await prisma.user.findUnique({ where: { id: receiverId } });
+    const receiver = await prisma.user.findUnique({ where: { id: receiverId }, select: { id: true } });
     if (!receiver) {
         throw notFound('User not found');
     }
@@ -320,33 +321,40 @@ export async function getOrCreateDM(userId: string, otherUserId: string) {
     // Reopening a DM un-hides it for the opener (hiding is per-participant),
     // so it reappears in their DM list.
     const requesterIsA = conversation.userAId === userId;
-    if ((requesterIsA && conversation.hiddenForA) || (!requesterIsA && conversation.hiddenForB)) {
-        await prisma.conversation.update({
-            where: { id: conversation.id },
-            data: requesterIsA ? { hiddenForA: false } : { hiddenForB: false }
-        });
-    }
+    const needsUnhide = (requesterIsA && conversation.hiddenForA) || (!requesterIsA && conversation.hiddenForB);
 
-    // Notify the other user about the new DM only on creation.
-    if (isNew) {
-        const initiator = await prisma.user.findUnique({
-            where: { id: userId },
-            select: USER_SUMMARY_SELECT
-        });
-        if (initiator) {
-            const dmPayload: DMCreatedPayload = {
-                conversationId: conversation.id,
-                channelId: conversation.channelId,
-                friend: initiator
-            };
-            emitDMCreated(otherUserId, dmPayload);
-        }
-    }
+    // Three independent follow-ups run together instead of serially: the
+    // unhide write, the new-DM notification (creation only) and the first
+    // message page — the same query GET /channels/:id/messages uses — so the
+    // desktop client can open a brand-new DM in one round trip instead of a
+    // second GET right after this response.
+    const [messagesPage] = await Promise.all([
+        channelService.getMessages(userId, conversation.channelId, { limit: 50 }),
+        needsUnhide
+            ? prisma.conversation.update({
+                  where: { id: conversation.id },
+                  data: requesterIsA ? { hiddenForA: false } : { hiddenForB: false }
+              })
+            : Promise.resolve(null),
+        isNew
+            ? prisma.user.findUnique({ where: { id: userId }, select: USER_SUMMARY_SELECT }).then((initiator) => {
+                  if (initiator) {
+                      const dmPayload: DMCreatedPayload = {
+                          conversationId: conversation!.id,
+                          channelId: conversation!.channelId,
+                          friend: initiator
+                      };
+                      emitDMCreated(otherUserId, dmPayload);
+                  }
+              })
+            : Promise.resolve(null),
+    ]);
 
     return {
         conversationId: conversation.id,
         channelId: conversation.channelId,
-        friend: otherUser
+        friend: otherUser,
+        messages: messagesPage.messages
     };
 }
 

@@ -2,7 +2,7 @@
   <div class="min-h-screen flex items-center justify-center bg-gray-900 px-4">
     <div class="max-w-md w-full space-y-8 bg-gray-800 p-8 rounded-xl shadow-2xl">
       <div>
-        <h2 class="mt-6 text-center text-3xl font-extrabold text-white">{{ isRegister ? 'Registro' : 'Iniciar Sesión' }}</h2>
+        <h2 class="mt-6 text-center text-3xl font-bold text-white">{{ isRegister ? 'Registro' : 'Iniciar Sesión' }}</h2>
         <p class="mt-2 text-center text-sm text-gray-400">
           {{ isRegister ? 'Crea tu cuenta en Nexo' : 'Bienvenido de vuelta a Nexo' }}
         </p>

@@ -2,7 +2,7 @@ import { defineStore } from 'pinia';
 import { ref, computed, watch } from 'vue';
 import { useAuthStore } from './auth';
 import api from '../api/axios';
-import { hydrateCache, persistCache, clearPersistedCache, COMMUNITY_MEMBERS_CACHE_KEY } from '../composables/persistedCache';
+import { hydrateCache, persistCache, clearPersistedCache, COMMUNITY_MEMBERS_CACHE_KEY, NEXO_CACHE_COMMUNITIES_KEY } from '../composables/persistedCache';
 
 // Bitfield de permisos (debe coincidir con el backend)
 export const Permissions = {
@@ -103,7 +103,10 @@ export type CommunityChange =
     | { type: 'member.removed'; userId: string };
 
 export const useCommunityStore = defineStore('community', () => {
-    const communities = ref<Community[]>([]);
+    // Seeded from the persisted cache so the community rail paints at t≈0;
+    // fetchCommunities() always revalidates in the background right after.
+    const communities = ref<Community[]>(hydrateCache<Community[]>(NEXO_CACHE_COMMUNITIES_KEY, 1) ?? []);
+    const persistCommunities = () => persistCache(NEXO_CACHE_COMMUNITIES_KEY, 1, communities.value);
     const activeCommunityId = ref<string>('');
     const activeChannelId = ref<string>('');
     // Community to activate once the Dashboard has mounted and loaded the
@@ -122,16 +125,67 @@ export const useCommunityStore = defineStore('community', () => {
     // Cache de miembros por comunidad (stale-while-revalidate + persistido en
     // localStorage), mismo patrón que messageCache/dmProfileCache: entrar a
     // una comunidad ya visitada pinta al instante en vez de esperar la red.
+    // LRU por comunidad (mismo patrón que MAX_CACHED_CHANNELS en
+    // messageCache): 10 comunidades es generoso para una sesión normal y
+    // acota el peor caso de un usuario en muchas comunidades grandes.
     const membersCache = ref<Map<string, CommunityMember[]>>(
-        new Map(hydrateCache<Array<[string, CommunityMember[]]>>(COMMUNITY_MEMBERS_CACHE_KEY, 1) ?? [])
+        new Map(hydrateCache<Array<[string, CommunityMember[]]>>(COMMUNITY_MEMBERS_CACHE_KEY, 2) ?? [])
     );
+    const MAX_CACHED_MEMBER_COMMUNITIES = 10;
+
+    // Por comunidad: cuándo se completó el último fetch/revalidate exitoso
+    // (epoch ms). revalidateActiveMembers salta el GET si ya se trajo hace <30s.
+    const membersFetchedAt = ref<Map<string, number>>(new Map());
+    const MEMBERS_FRESH_MS = 30_000;
+
+    // Forma persistida: solo lo que MemberList/CommunitySettingsModal/
+    // UserProfileModal realmente leen de un miembro cacheado — sin
+    // `joinedAt` (ningún consumidor lo lee) ni el bitfield `permissions` de
+    // cada rol (los consumidores solo comparan roles por id/nombre/color; los
+    // permisos efectivos vienen de Community.myPermissions, no de acá).
+    // `isOwner` SÍ se mantiene: gatilla la corona y el gating de kick/ban en
+    // MemberList/CommunitySettingsModal/UserProfileModal.
+    interface SlimRole { id: string; name: string; color: string | null; position: number }
+    interface SlimMember {
+        id: string;
+        userId: string;
+        isOwner: boolean;
+        user: { id: string; username: string; tag: string; avatarUrl: string | null; status: string };
+        roles: SlimRole[];
+    }
+    const slimMember = (m: CommunityMember): SlimMember => ({
+        id: m.id,
+        userId: m.userId,
+        isOwner: m.isOwner,
+        user: { id: m.user.id, username: m.user.username, tag: m.user.tag, avatarUrl: m.user.avatarUrl, status: m.user.status },
+        roles: m.roles.map(r => ({ id: r.id, name: r.name, color: r.color, position: r.position })),
+    });
+
     let persistMembersTimer: ReturnType<typeof setTimeout> | null = null;
     const schedulePersistMembers = () => {
         if (persistMembersTimer) clearTimeout(persistMembersTimer);
         persistMembersTimer = setTimeout(() => {
             persistMembersTimer = null;
-            persistCache(COMMUNITY_MEMBERS_CACHE_KEY, 1, Array.from(membersCache.value.entries()));
+            const entries = Array.from(membersCache.value.entries())
+                .map(([id, members]): [string, SlimMember[]] => [id, members.map(slimMember)]);
+            persistCache(COMMUNITY_MEMBERS_CACHE_KEY, 2, entries);
         }, 400);
+    };
+
+    // Touch a community's cached member list as most-recently-used and
+    // enforce the LRU bound. Never evicts the active community.
+    const touchMembersCache = (communityId: string, members: CommunityMember[]) => {
+        membersCache.value.delete(communityId);
+        membersCache.value.set(communityId, members);
+        if (membersCache.value.size > MAX_CACHED_MEMBER_COMMUNITIES) {
+            for (const key of membersCache.value.keys()) {
+                if (membersCache.value.size <= MAX_CACHED_MEMBER_COMMUNITIES) break;
+                if (key === activeMembersCommunityId.value) continue;
+                membersCache.value.delete(key);
+                membersFetchedAt.value.delete(key);
+            }
+        }
+        schedulePersistMembers();
     };
 
     // Contador de no leídos por canal de comunidad (en memoria; se reinicia al recargar).
@@ -355,6 +409,7 @@ export const useCommunityStore = defineStore('community', () => {
             }
         }
 
+        persistCommunities();
         return true;
     };
 
@@ -364,7 +419,11 @@ export const useCommunityStore = defineStore('community', () => {
 
         try {
             const response = await api.get('/communities');
+            // Session may have ended while in flight: never re-populate (and
+            // persist) a logged-out user's data.
+            if (!authStore.token) return;
             communities.value = (response.data as Community[]).map((c) => ({ ...c, myRoleIds: c.myRoleIds ?? [] }));
+            persistCommunities();
 
             // NO auto-seleccionar comunidad - el usuario debe elegir explícitamente
             // La vista de Friends se muestra cuando no hay comunidad activa
@@ -405,9 +464,11 @@ export const useCommunityStore = defineStore('community', () => {
     // Quita la comunidad del estado local (al salir, ser expulsado o que se elimine)
     const removeCommunityLocally = (communityId: string) => {
         communities.value = communities.value.filter(c => c.id !== communityId);
+        persistCommunities();
 
         // Permission hygiene: el cache de miembros de esta comunidad no debe
         // sobrevivir a perder el acceso.
+        membersFetchedAt.value.delete(communityId);
         if (membersCache.value.delete(communityId)) {
             schedulePersistMembers();
         }
@@ -657,20 +718,21 @@ export const useCommunityStore = defineStore('community', () => {
         }
     };
 
-    // GET + cache.set + schedulePersist shared by loadActiveMembers/
-    // revalidateActiveMembers/getMembersCached. Lets the transitory-failure
-    // caller catch it without a stale cache being overwritten by [].
+    // GET + cache touch shared by loadActiveMembers/revalidateActiveMembers/
+    // getMembersCached. Lets the transitory-failure caller catch it without a
+    // stale cache being overwritten by [].
     const fetchAndCache = async (communityId: string): Promise<CommunityMember[]> => {
         const response = await api.get(`/communities/${communityId}/members`);
         const members = response.data;
-        membersCache.value.set(communityId, members);
-        schedulePersistMembers();
+        membersFetchedAt.value.set(communityId, Date.now());
+        touchMembersCache(communityId, members);
         return members;
     };
 
     // Carga (o limpia) los miembros de la comunidad activa. Stale-while-
     // revalidate: si ya hay cache para esta comunidad se pinta al instante y
-    // se revalida en segundo plano; solo un cache-miss real muestra loading.
+    // se revalida en segundo plano (sujeto al freshness gate de
+    // revalidateActiveMembers); solo un cache-miss real muestra loading.
     const loadActiveMembers = async (communityId: string) => {
         activeMembersCommunityId.value = communityId;
         if (!communityId) {
@@ -683,6 +745,7 @@ export const useCommunityStore = defineStore('community', () => {
         if (cached) {
             activeMembers.value = cached;
             isActiveMembersLoading.value = false;
+            touchMembersCache(communityId, cached);
             void revalidateActiveMembers(communityId);
             return;
         }
@@ -704,7 +767,12 @@ export const useCommunityStore = defineStore('community', () => {
         }
     };
 
+    // Skips the GET when this community's members were fetched less than
+    // MEMBERS_FRESH_MS ago — the cache was already served instantly by the
+    // caller either way, this only avoids a redundant background revalidate.
     const revalidateActiveMembers = async (communityId: string) => {
+        const fetchedAt = membersFetchedAt.value.get(communityId);
+        if (fetchedAt && Date.now() - fetchedAt < MEMBERS_FRESH_MS) return;
         try {
             const members = await fetchAndCache(communityId);
             if (activeMembersCommunityId.value === communityId) {
@@ -722,6 +790,7 @@ export const useCommunityStore = defineStore('community', () => {
     const getMembersCached = async (communityId: string): Promise<CommunityMember[]> => {
         const cached = membersCache.value.get(communityId);
         if (cached) {
+            touchMembersCache(communityId, cached);
             void revalidateActiveMembers(communityId);
             return cached;
         }
@@ -733,14 +802,19 @@ export const useCommunityStore = defineStore('community', () => {
         }
     };
 
-    // Color del rol más alto (con color) de un usuario en la comunidad activa, o null
-    const getMemberRoleColor = (userId: string): string | null => {
-        const member = activeMembers.value.find(m => m.userId === userId);
-        if (!member) return null;
-        // roles ya vienen ordenados por posición descendente desde el backend
-        const colored = member.roles.find(r => r.color);
-        return colored?.color ?? null;
-    };
+    // Color del rol más alto (con color) de cada miembro de la comunidad
+    // activa, precomputado una vez por cambio de activeMembers en vez de un
+    // .find() por fila en cada render de MessageList/MemberList.
+    const memberRoleColorMap = computed<Map<string, string | null>>(() => {
+        const map = new Map<string, string | null>();
+        for (const member of activeMembers.value) {
+            // roles ya vienen ordenados por posición descendente desde el backend
+            const colored = member.roles.find(r => r.color);
+            map.set(member.userId, colored?.color ?? null);
+        }
+        return map;
+    });
+    const getMemberRoleColor = (userId: string): string | null => memberRoleColorMap.value.get(userId) ?? null;
 
     // Cargar/limpiar miembros automáticamente al cambiar de comunidad activa
     watch(activeCommunityId, (id) => {
@@ -761,8 +835,9 @@ export const useCommunityStore = defineStore('community', () => {
         activeMembersCommunityId.value = '';
         isActiveMembersLoading.value = false;
         membersCache.value.clear();
+        membersFetchedAt.value.clear();
         channelUnreads.value.clear();
-        clearPersistedCache(COMMUNITY_MEMBERS_CACHE_KEY);
+        clearPersistedCache(COMMUNITY_MEMBERS_CACHE_KEY, NEXO_CACHE_COMMUNITIES_KEY);
     };
 
     return {
@@ -783,6 +858,7 @@ export const useCommunityStore = defineStore('community', () => {
         loadActiveMembers,
         addActiveMember,
         getMembersCached,
+        memberRoleColorMap,
         getMemberRoleColor,
         applyCommunityChange,
         fetchCommunities,

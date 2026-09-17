@@ -37,12 +37,11 @@
           v-else-if="attachment.type === 'video'" 
           class="attachment-video rounded-xl overflow-hidden max-w-[450px] bg-black/20 border border-white/[0.04]"
         >
-          <video 
-            :src="attachment.url" 
+          <video
+            :src="attachment.url"
             controls
             preload="metadata"
             class="w-full max-h-[350px] rounded-xl"
-            :poster="attachment.url + '?poster'"
           >
             Tu navegador no soporta el elemento de video.
           </video>

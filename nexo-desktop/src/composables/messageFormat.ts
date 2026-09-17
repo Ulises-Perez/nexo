@@ -17,6 +17,14 @@ export const isTimeDiffLargeMs = (t1: number, t2: number): boolean => {
     return Math.abs(t1 - t2) > 5 * 60 * 1000; // 5 minutos
 };
 
+// Module-level Intl.DateTimeFormat instances: constructing a formatter is
+// the expensive part (locale/options resolution), not the .format() call —
+// building one per row (the old per-call toLocale*() usage) redid that work
+// for every message. Same locale/options as before, so output is unchanged.
+const timeFormatter = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' });
+const longDateFormatter = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'long', year: 'numeric' });
+const shortDateFormatter = new Intl.DateTimeFormat('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' });
+
 // 'Hoy'/'Ayer' label for a timestamp, or null when it's neither (caller falls
 // back to a full date). Shared by formatDateSeparator/formatTimestamp.
 const dayLabel = (ms: number): 'Hoy' | 'Ayer' | null => {
@@ -36,28 +44,24 @@ export const formatDateSeparator = (dateStr: string): string => {
 // Full "day month year" date, e.g. member-since/created-at displays.
 // Shared by DMUserCard.vue and UserProfileModal.vue.
 export const formatLongDate = (dateStr: string): string => {
-    return new Date(dateStr).toLocaleDateString('es-ES', {
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric'
-    });
+    return longDateFormatter.format(new Date(dateStr));
 };
 
 export const formatTimestamp = (dateStr: string): string => {
     const ms = Date.parse(dateStr);
     const date = new Date(ms);
-    const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const time = timeFormatter.format(date);
 
     const label = dayLabel(ms);
     if (label) return `${label} a las ${time}`;
 
-    return `${date.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' })} ${time}`;
+    return `${shortDateFormatter.format(date)} ${time}`;
 };
 
 // Compact HH:mm used for the hover timestamp shown on grouped rows (avatar
 // column is collapsed, so the full "Hoy a las..." label would not fit).
 export const formatCompactTime = (ms: number): string => {
-    return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return timeFormatter.format(new Date(ms));
 };
 
 // Deterministic string hash (djb2-ish), shared by every "pick a color/gradient

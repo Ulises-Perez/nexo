@@ -7,6 +7,7 @@ import { useMessageCache } from './chat/messageCache';
 import { useDMState } from './chat/dms';
 import { useAttachments } from './chat/attachments';
 import { registerChatSocketHandlers } from './chat/socketHandlers';
+import { clearPersistedCache, NEXO_LAST_LOCATION_KEY } from '../composables/persistedCache';
 import type { ChatMessage, MessageAttachment } from './chat/types';
 
 // Re-exported wholesale so existing imports like
@@ -34,6 +35,7 @@ export const useChatStore = defineStore('chat', () => {
         shouldShowFriends,
         socket,
         fetchMessages: (channelId: string) => cache.fetchMessages(channelId),
+        seedMessages: (channelId: string, messages: ChatMessage[]) => cache.seedFetchedMessages(channelId, messages),
     });
 
     const cache = useMessageCache({
@@ -165,7 +167,8 @@ export const useChatStore = defineStore('chat', () => {
         socket.value = io(SOCKET_URL, {
             auth: {
                 token: authStore.token
-            }
+            },
+            transports: ['websocket']
         });
 
         unregisterSocketHandlers = registerChatSocketHandlers(socket.value, {
@@ -200,6 +203,7 @@ export const useChatStore = defineStore('chat', () => {
         homeView.value = 'friends';
 
         attachments.reset();
+        clearPersistedCache(NEXO_LAST_LOCATION_KEY);
     };
 
     return {

@@ -17,6 +17,8 @@ import { useUpdaterStore } from './stores/updater';
 
 onMounted(() => {
   // Chequeo de actualizaciones solo al arrancar, sin re-chequeo periódico.
-  useUpdaterStore().checkForUpdate();
+  // Delayed so it never competes with the boot-critical fetches for the
+  // socket/HTTP connection budget.
+  setTimeout(() => useUpdaterStore().checkForUpdate(), 5000);
 });
 </script>

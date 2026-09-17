@@ -2,7 +2,7 @@ import { prisma } from '../db/prisma';
 import {
     requirePermission,
     getCommunityIdOfChannel,
-    isUserMemberOfChannel,
+    getChannelAccessContext,
 } from '../lib/permissions';
 import { emitCommunityUpdated } from '../sockets/io';
 import { collectAttachmentKeys, purgeAttachmentObjects } from '../lib/attachmentCleanup';
@@ -21,10 +21,15 @@ function normalizeChannelName(name: string, type: string): string {
     return name.toLowerCase().replace(/\s+/g, '-').replace(/-+/g, '-');
 }
 
+// Returns the page of messages plus whether the channel is a DM — callers
+// that need the raw response body (the controller) just read `.messages`;
+// callers that also need the channel kind (markChannelRead, getOrCreateDM's
+// first-page prefetch) get it for free, off the same access-context lookup
+// instead of a second query.
 export async function getMessages(userId: string, channelId: string, query: GetMessagesQuery) {
     // Only conversation participants (DM) or community members may read a channel.
-    const hasAccess = await isUserMemberOfChannel(userId, channelId);
-    if (!hasAccess) throw forbidden();
+    const ctx = await getChannelAccessContext(userId, channelId);
+    if (!ctx) throw forbidden();
 
     const { before, limit } = query;
 
@@ -53,7 +58,7 @@ export async function getMessages(userId: string, channelId: string, query: GetM
     // Client renders top (oldest) to bottom (newest).
     messages.reverse();
 
-    return messages;
+    return { messages, isDM: ctx.kind === 'dm' };
 }
 
 // Fire-and-forget: called by the controller after the response is already

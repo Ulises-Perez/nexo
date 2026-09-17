@@ -43,8 +43,14 @@ import { setupSockets } from './sockets/index';
 import { setIO } from './sockets/io';
 import { corsOrigins } from './config/cors';
 import { createSocketAdapter } from './config/redis';
+import { prisma } from './db/prisma';
 
 async function main(): Promise<void> {
+    // Conectar a la base antes de aceptar tráfico: evita que la primera
+    // request/socket de cada arranque en frío pague el costo de conexión
+    // de Prisma además del suyo propio.
+    await prisma.$connect();
+
     // Crear el servidor HTTP basado en la app de Express
     server = http.createServer(app);
 

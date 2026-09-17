@@ -122,7 +122,7 @@ export function registerChatSocketHandlers(socket: Socket, ctx: ChatSocketContex
     });
 
     socket.on('friend_status', (data: { userId: string; status: string }) => {
-        console.log('[SOCKET] friend_status:', data);
+        if (import.meta.env.DEV) console.log('[SOCKET] friend_status:', data);
         const friendsStore = useFriendsStore();
         friendsStore.updateFriendStatus(data.userId, data.status);
 
@@ -132,7 +132,7 @@ export function registerChatSocketHandlers(socket: Socket, ctx: ChatSocketContex
     });
 
     socket.on('my_status', (data: { status: string }) => {
-        console.log('[SOCKET] my_status:', data);
+        if (import.meta.env.DEV) console.log('[SOCKET] my_status:', data);
         const authStore = useAuthStore();
         if (authStore.user) {
             authStore.user.status = data.status;

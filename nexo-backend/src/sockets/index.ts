@@ -1,7 +1,14 @@
 import { Server } from 'socket.io';
 import { socketAuth, AuthenticatedSocket } from '../middlewares/socketAuth';
 import { prisma } from '../db/prisma';
-import { Permissions, getMemberContext, hasPermission, getCommunityIdOfChannel, isUserMemberOfChannel } from '../lib/permissions';
+import {
+    Permissions,
+    getMemberContext,
+    hasPermission,
+    getCommunityIdOfChannel,
+    getChannelSendContext,
+    getChannelAccessContext,
+} from '../lib/permissions';
 import { MAX_ATTACHMENTS_PER_MESSAGE, MAX_MESSAGE_LENGTH, validateAttachmentInput, type AttachmentInput } from '../lib/attachments';
 import { collectAttachmentKeys, purgeAttachmentObjects } from '../lib/attachmentCleanup';
 import { getFriendIds, getCommunityIds } from '../lib/social';
@@ -23,78 +30,6 @@ import {
 // flap and the database is not written twice.
 const OFFLINE_GRACE_MS = 8000;
 const pendingOffline = new Map<string, NodeJS.Timeout>();
-
-// Access-check + delivery target for send_message, collapsed into a single
-// query (vs. isUserMemberOfChannel's separate conversation lookup for DMs).
-type SendContext =
-    | { kind: 'dm'; userAId: string; userBId: string }
-    | { kind: 'community'; communityId: string };
-
-// This runs on every single message send — the hottest path in the app — so a
-// valid result is cached briefly in memory to skip the DB round trip on
-// consecutive sends. Only VALID contexts are cached (never null/denied), so
-// someone freshly added to a channel isn't stuck failing for the TTL window.
-// Trade-off: someone removed from a channel can still send for up to
-// SEND_CONTEXT_TTL_MS afterwards.
-const sendContextCache = new Map<string, { ctx: SendContext; expiresAt: number }>();
-const SEND_CONTEXT_TTL_MS = 30_000;
-
-// Purga periódica de entradas vencidas — sin esto el Map crece sin límite
-// (una entrada por par userId:channelId visto alguna vez) porque las lecturas
-// solo ignoran las entradas vencidas, no las borran.
-const SEND_CONTEXT_PURGE_INTERVAL_MS = 5 * 60_000;
-setInterval(() => {
-    const now = Date.now();
-    for (const [key, entry] of sendContextCache) {
-        if (entry.expiresAt <= now) sendContextCache.delete(key);
-    }
-}, SEND_CONTEXT_PURGE_INTERVAL_MS).unref();
-
-// Drops every cached send context of a user (keys are `${userId}:${channelId}`)
-// so a kicked/banned member cannot keep sending for the remaining TTL.
-export function invalidateSendContext(userId: string): void {
-    const prefix = `${userId}:`;
-    for (const key of sendContextCache.keys()) {
-        if (key.startsWith(prefix)) sendContextCache.delete(key);
-    }
-}
-
-async function getChannelSendContext(userId: string, channelId: string): Promise<SendContext | null> {
-    const cacheKey = `${userId}:${channelId}`;
-    const cached = sendContextCache.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) return cached.ctx;
-
-    const channel = await prisma.channel.findUnique({
-        where: { id: channelId },
-        select: {
-            type: true,
-            conversation: { select: { userAId: true, userBId: true } },
-            category: {
-                select: {
-                    communityId: true,
-                    community: { select: { members: { where: { userId }, select: { userId: true } } } }
-                }
-            }
-        }
-    });
-    if (!channel) return null;
-
-    let ctx: SendContext | null = null;
-    if (channel.type === 'dm') {
-        const conv = channel.conversation;
-        if (conv && (conv.userAId === userId || conv.userBId === userId)) {
-            ctx = { kind: 'dm', userAId: conv.userAId, userBId: conv.userBId };
-        }
-    } else {
-        const communityId = channel.category?.communityId;
-        if (communityId && (channel.category?.community?.members?.length ?? 0) > 0) {
-            ctx = { kind: 'community', communityId };
-        }
-    }
-
-    if (ctx) sendContextCache.set(cacheKey, { ctx, expiresAt: Date.now() + SEND_CONTEXT_TTL_MS });
-    return ctx;
-}
 
 const updateUserStatus = async (userId: string, status: string) => {
     await prisma.user.update({
@@ -229,43 +164,18 @@ export const setupSockets = (io: Server) => {
         socket.join(`user:${userId}`);
 
         // Datos básicos del usuario (para typing y voz). Se hidratan en el
-        // bloque protegido de abajo; si falla, sigue en null y se usa el
-        // fallback "Usuario" ya existente en el resto del archivo.
+        // bloque protegido de más abajo; si falla, sigue en null y se usa el
+        // fallback "Usuario" ya existente en el resto del archivo. Todos los
+        // handlers de abajo se registran ANTES de ese hidratado (ver el
+        // bloque de setup al final de esta función) para que un evento que el
+        // cliente mande apenas conecta (p. ej. join_channel) nunca se pierda
+        // esperando el status/community-rooms/me lookup.
         let me: { username: string; avatarUrl: string | null } | null = null;
 
-        try {
-            const socketCount = io.sockets.adapter.rooms.get(`user:${userId}`)?.size ?? 0;
-            if (socketCount === 1 && !wasStillOnline) {
-                await updateUserStatus(userId, 'online');
-                await emitStatusToFriends(io, userId, 'online');
-                console.log(`[Socket.io] User ${userId} está online`);
-            }
-
-            // Unirse a las salas de todas sus comunidades (para eventos en tiempo real)
-            const communityIds = await getCommunityIds(userId);
-            communityIds.forEach(id => socket.join(`community:${id}`));
-
-            me = await prisma.user.findUnique({
-                where: { id: userId },
-                select: { username: true, avatarUrl: true },
-            });
-
-            socket.emit('my_status', { status: 'online' });
-        } catch (error) {
-            // Si esto tira (p. ej. la base reiniciando), sin este catch el
-            // callback de 'connection' corta acá y NUNCA se registran los
-            // socket.on(...) de abajo — incluido 'disconnect'. El socket
-            // queda conectado a nivel de transporte pero sin ningún listener
-            // (un "zombie" permanente). Loguear y seguir: la sesión queda
-            // degradada (sin salas de comunidad, sin username propio) hasta
-            // que el cliente reconecte solo.
-            console.error('[Socket.io] Error en setup de conexión:', error);
-        }
-
         on('join_channel', async (channelId: string) => {
-            // Verificar que el usuario tiene acceso al canal
-            const hasAccess = await isUserMemberOfChannel(userId, channelId);
-            if (!hasAccess) {
+            // Verificar que el usuario tiene acceso al canal (contexto cacheado 30s).
+            const ctx = await getChannelAccessContext(userId, channelId);
+            if (!ctx) {
                 console.log(`[Socket.io] User ${userId} intentó unirse a canal no autorizado: ${channelId}`);
                 return;
             }
@@ -361,21 +271,16 @@ export const setupSockets = (io: Server) => {
                         user: {
                             select: { id: true, username: true, avatarUrl: true, status: true }
                         },
-                        attachments: true
+                        // Only join the attachments table when the message actually
+                        // has any — skips an empty-array round trip on the common
+                        // text-only message.
+                        ...(attachments.length > 0 ? { attachments: true } : {})
                     }
                 });
 
                 // Persistido: la subida termina acá. Fallas de entrega en tiempo real
                 // (broadcast) no deben tumbar el ack.
                 respond({ ok: true, messageId: newMessage.id });
-
-                if (ctx.kind === 'dm') {
-                    // Reaparece la conversación para quien la hubiese ocultado.
-                    await prisma.conversation.updateMany({
-                        where: { channelId },
-                        data: { hiddenForA: false, hiddenForB: false }
-                    });
-                }
 
                 // clientNonce se refleja tal cual a todos los clientes (incluido el
                 // emisor) para que puedan reconciliar su eco optimista — no se persiste.
@@ -390,6 +295,14 @@ export const setupSockets = (io: Server) => {
                 if (ctx.kind === 'dm') {
                     io.to(`user:${ctx.userAId}`).emit('new_message', payload);
                     io.to(`user:${ctx.userBId}`).emit('new_message', payload);
+
+                    // Reaparece la conversación para quien la hubiese ocultado.
+                    // Fuera del camino crítico: corre después del emit, no
+                    // bloquea la entrega del mensaje en tiempo real.
+                    prisma.conversation.updateMany({
+                        where: { channelId },
+                        data: { hiddenForA: false, hiddenForB: false }
+                    }).catch(err => console.error('[Socket.io] Error un-hiding conversación DM:', err));
                 } else {
                     io.to(channelId).emit('new_message', payload);
                     io.to(`community:${ctx.communityId}`).emit('channel_unread', { channelId, communityId: ctx.communityId, senderId: userId });
@@ -406,7 +319,10 @@ export const setupSockets = (io: Server) => {
             const { messageId, content } = data;
             if (!messageId || !content || content.trim() === '') return;
 
-            const message = await prisma.message.findUnique({ where: { id: messageId } });
+            const message = await prisma.message.findUnique({
+                where: { id: messageId },
+                select: { userId: true, channelId: true }
+            });
             if (!message || message.userId !== userId) return;
 
             const updated = await prisma.message.update({
@@ -428,7 +344,10 @@ export const setupSockets = (io: Server) => {
             const { messageId } = data;
             if (!messageId) return;
 
-            const message = await prisma.message.findUnique({ where: { id: messageId } });
+            const message = await prisma.message.findUnique({
+                where: { id: messageId },
+                select: { userId: true, channelId: true }
+            });
             if (!message) return;
 
             if (message.userId !== userId) {
@@ -480,18 +399,33 @@ export const setupSockets = (io: Server) => {
                     return;
                 }
 
-                const channel = await prisma.channel.findUnique({ where: { id: channelId } });
+                // Un solo query en vez de 3 serie: tipo de canal + membresía +
+                // comunidad del canal, todo en la misma forma anidada.
+                const channel = await prisma.channel.findUnique({
+                    where: { id: channelId },
+                    select: {
+                        id: true,
+                        type: true,
+                        category: {
+                            select: {
+                                communityId: true,
+                                community: { select: { members: { where: { userId }, select: { userId: true } } } }
+                            }
+                        }
+                    }
+                });
                 if (!channel || channel.type !== 'voice') {
                     respond({ ok: false, code: 'not_found', retryable: false });
                     return;
                 }
 
-                const hasAccess = await isUserMemberOfChannel(userId, channelId);
-                if (!hasAccess) {
+                const isMember = (channel.category?.community?.members?.length ?? 0) > 0;
+                if (!isMember) {
                     console.log(`[Socket.io] User ${userId} sin acceso a canal de voz: ${channelId}`);
                     respond({ ok: false, code: 'forbidden', retryable: false });
                     return;
                 }
+                const communityId = channel.category?.communityId ?? null;
 
                 // Si ya estaba en otro canal de voz, salir primero
                 await leaveVoice();
@@ -507,7 +441,6 @@ export const setupSockets = (io: Server) => {
                         select: { username: true, avatarUrl: true },
                     });
                 }
-                const communityId = await getCommunityIdOfChannel(channelId);
                 if (communityId) {
                     socket.join(`community:${communityId}`);
                 }
@@ -646,5 +579,44 @@ export const setupSockets = (io: Server) => {
                 pendingOffline.set(userId, timer);
             }
         });
+
+        // Setup en segundo plano: corre DESPUÉS de registrar todos los
+        // handlers de arriba, así un evento que el cliente mande apenas
+        // conecta (join_channel, send_message, etc.) nunca se pierde
+        // esperando esto. Las tres piezas son independientes entre sí, así
+        // que corren en paralelo en vez de en serie.
+        try {
+            const statusUpdate = (async () => {
+                const socketCount = io.sockets.adapter.rooms.get(`user:${userId}`)?.size ?? 0;
+                if (socketCount === 1 && !wasStillOnline) {
+                    await updateUserStatus(userId, 'online');
+                    await emitStatusToFriends(io, userId, 'online');
+                    console.log(`[Socket.io] User ${userId} está online`);
+                }
+            })();
+
+            // Unirse a las salas de todas sus comunidades (para eventos en tiempo real)
+            const communityJoins = getCommunityIds(userId).then(communityIds => {
+                communityIds.forEach(id => socket.join(`community:${id}`));
+            });
+
+            const meLookup = prisma.user.findUnique({
+                where: { id: userId },
+                select: { username: true, avatarUrl: true },
+            }).then(user => {
+                me = user;
+            });
+
+            await Promise.all([statusUpdate, communityJoins, meLookup]);
+
+            socket.emit('my_status', { status: 'online' });
+        } catch (error) {
+            // Si esto tira (p. ej. la base reiniciando), la sesión queda
+            // degradada (sin salas de comunidad, sin username propio) hasta
+            // que el cliente reconecte solo — pero a diferencia de antes, los
+            // handlers ya están registrados, así que 'disconnect' y el resto
+            // siguen funcionando igual.
+            console.error('[Socket.io] Error en setup de conexión:', error);
+        }
     });
 };

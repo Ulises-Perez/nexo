@@ -19,8 +19,10 @@
     </button>
 
     <!-- Loading: panel already has min-h-[520px], so a centered spinner
-         doesn't cause layout jump once data arrives. -->
-    <div v-if="isLoading" class="flex w-full items-center justify-center">
+         doesn't cause layout jump once data arrives. Only the profile
+         (cached-first via dmProfileCache) gates the whole body — the friend
+         status is scoped to its own button below (see friendStatus). -->
+    <div v-if="isProfileLoading" class="flex w-full items-center justify-center">
       <div class="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
     </div>
 
@@ -410,7 +412,6 @@ const roleSearch = ref('');
 const friendStatus = ref<FriendStatus>('loading');
 const friendRequestId = ref('');
 
-const isLoading = computed(() => isProfileLoading.value || isFriendStatusLoading.value);
 const isMutualsLoading = isProfileLoading;
 const activeTab = ref<TabKey>('activity');
 
@@ -522,6 +523,19 @@ watch(() => profileStore.isOpen, (open) => {
   if (!open) loadedUserId.value = '';
 });
 
+// Best-effort local answer from state the app already has in memory —
+// friendsStore.friends/pendingRequests, no network. pendingRequests only
+// holds requests RECEIVED by us (see friend.service.getPendingRequests), so
+// an outgoing 'pending_sent' can't be derived locally and falls through to
+// the endpoint below like a genuine cache miss.
+const deriveLocalFriendStatus = (userId: string): { status: FriendStatus; requestId?: string } | null => {
+  if (userId === authStore.user?.id) return { status: 'self' };
+  if (friendsStore.friends.some(f => f.id === userId)) return { status: 'friends' };
+  const incoming = friendsStore.pendingRequests.find(r => r.senderId === userId);
+  if (incoming) return { status: 'pending_received', requestId: incoming.id };
+  return null;
+};
+
 // Perfil + amistad + roles de comunidad no dependen entre sí — solo
 // necesitan el userId/communityId ya conocidos de forma síncrona — así que se
 // disparan todas en paralelo en vez de esperarse en cadena. `user` y los
@@ -540,6 +554,15 @@ const load = async () => {
     loadMember(requestedId, requestedCommunityId);
   }
   loadDMProfileExtra(requestedId);
+
+  const local = deriveLocalFriendStatus(requestedId);
+  if (local) {
+    // Already known — skip the GET entirely, the friend-action button
+    // renders immediately with no network round-trip.
+    friendStatus.value = local.status;
+    friendRequestId.value = local.requestId ?? '';
+    return;
+  }
 
   isFriendStatusLoading.value = true;
   try {

@@ -1,6 +1,5 @@
 import { prisma } from '../db/prisma';
 import {
-    requireMember,
     requirePermission,
     getHighestRolePosition,
     canManageMember,
@@ -11,33 +10,41 @@ import { badRequest, conflict, forbidden, isPrismaError, notFound } from '../lib
 import { USER_SUMMARY_SELECT } from '../lib/selects';
 
 export async function getMembers(userId: string, communityId: string) {
-    await requireMember(userId, communityId);
-
-    const members = await prisma.communityMember.findMany({
-        where: { communityId },
-        include: {
-            user: {
-                select: USER_SUMMARY_SELECT,
-            },
-            roles: {
-                include: {
-                    role: { select: { id: true, name: true, color: true, position: true, permissions: true } },
-                },
-            },
-        },
-        orderBy: { joinedAt: 'asc' },
-    });
-
+    // One query instead of three (membership check + members list + owner
+    // lookup): the owner id and member list come off the same community row,
+    // and membership is derived from that same list instead of a separate
+    // findUnique.
     const community = await prisma.community.findUnique({
         where: { id: communityId },
-        select: { ownerId: true },
+        select: {
+            ownerId: true,
+            members: {
+                select: {
+                    id: true,
+                    userId: true,
+                    joinedAt: true,
+                    user: { select: USER_SUMMARY_SELECT },
+                    roles: {
+                        select: {
+                            role: { select: { id: true, name: true, color: true, position: true, permissions: true } },
+                        },
+                    },
+                },
+                orderBy: { joinedAt: 'asc' },
+            },
+        },
     });
+    // Same error for "no such community" and "not a member": a non-member
+    // must not learn whether a community id exists.
+    if (!community?.members.some((m) => m.userId === userId)) {
+        throw forbidden('You are not a member of this community');
+    }
 
-    return members.map((m) => ({
+    return community.members.map((m) => ({
         id: m.id,
         userId: m.userId,
         joinedAt: m.joinedAt,
-        isOwner: m.userId === community?.ownerId,
+        isOwner: m.userId === community.ownerId,
         user: m.user,
         roles: m.roles.map((mr) => mr.role).sort((a, b) => b.position - a.position),
     }));

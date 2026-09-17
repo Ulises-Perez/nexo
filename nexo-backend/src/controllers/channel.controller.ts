@@ -9,15 +9,19 @@ export class ChannelController {
         const channelId = req.params.id as string;
         const query = res.locals.query as GetMessagesQuery;
 
-        const messages = await channelService.getMessages(userId, channelId, query);
+        const { messages, isDM } = await channelService.getMessages(userId, channelId, query);
         res.status(200).json(messages);
 
         // Mark messages as read (messages not sent by current user that are
-        // unread). Fire-and-forget, off the critical path — the response is
-        // already sent, so this write no longer adds latency to every
+        // unread). Only meaningful for DMs — community channels don't
+        // consume readAt (see friend.service.ts) — so a community channel
+        // skips this write entirely. Fire-and-forget, off the critical path:
+        // the response is already sent, so this never adds latency to a
         // fetch/revalidate poll.
-        channelService.markChannelRead(channelId, userId)
-            .catch(err => console.error('[ChannelController - getMessages markRead Error]', err));
+        if (isDM) {
+            channelService.markChannelRead(channelId, userId)
+                .catch(err => console.error('[ChannelController - getMessages markRead Error]', err));
+        }
     }
 
     // POST /api/communities/:id/channels

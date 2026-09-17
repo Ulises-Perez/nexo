@@ -1,5 +1,5 @@
 import { prisma } from '../db/prisma';
-import { Permissions, ALL_PERMISSIONS, requirePermission } from '../lib/permissions';
+import { Permissions, ALL_PERMISSIONS, requirePermission, invalidateSendContext } from '../lib/permissions';
 import {
     emitCommunityUpdated,
     emitMemberJoined,
@@ -14,14 +14,14 @@ import { USER_SUMMARY_SELECT } from '../lib/selects';
 import type { CreateCommunityInput, UpdateCommunityInput } from '../schemas/community.schema';
 
 export async function getUserCommunities(userId: string) {
-    // Communities where the user is owner OR member, including channels.
+    // The owner always gets a CommunityMember row too (see createCommunity
+    // below), so membership alone covers owned communities — no separate
+    // `ownerId` OR clause (and the index it would need) required.
     const communities = await prisma.community.findMany({
         where: {
-            OR: [
-                { ownerId: userId },
-                { members: { some: { userId } } },
-            ],
+            members: { some: { userId } },
         },
+        relationLoadStrategy: 'join',
         include: {
             categories: {
                 include: {
@@ -230,6 +230,10 @@ export async function leaveCommunity(userId: string, communityId: string) {
         where: { userId, communityId },
     });
     if (count === 0) throw notFound('You are not a member of this community');
+
+    // Drop any cached access/send context for this user+channel pair so a
+    // stale 30s-TTL entry can't let them keep sending/joining after leaving.
+    invalidateSendContext(userId);
 
     return { success: true, message: 'Successfully left the community' };
 }

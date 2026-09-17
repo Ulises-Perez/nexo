@@ -17,7 +17,7 @@
               :class="localType === 'text' ? 'bg-[#404249]' : 'bg-[#2B2D31] hover:bg-[#35373C]'"
             >
               <input type="radio" value="text" v-model="localType" class="accent-indigo-500" />
-              <span class="text-gray-400 text-xl font-light">#</span>
+              <span class="text-gray-400 text-xl font-normal">#</span>
               <div>
                 <p class="text-gray-200 font-medium text-sm">Texto</p>
                 <p class="text-gray-500 text-xs">Envía mensajes, imágenes y archivos</p>

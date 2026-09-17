@@ -3,6 +3,7 @@ import type { Socket } from 'socket.io-client';
 import { useAuthStore } from '../auth';
 import { useCommunityStore } from '../community';
 import api from '../../api/axios';
+import { hydrateCache, persistCache, clearPersistedCache, NEXO_CACHE_DM_CONVERSATIONS_KEY, NEXO_LAST_LOCATION_KEY } from '../../composables/persistedCache';
 import type { ChatMessage, DMConversation, DMFriend, LastMessage } from './types';
 import type { RichProfileFields } from './socketHandlers';
 
@@ -12,12 +13,16 @@ export interface DMStateDeps {
     shouldShowFriends: Ref<boolean>;
     socket: Ref<Socket | null>;
     fetchMessages: (channelId: string) => Promise<void>;
+    // Bound to messageCache.seedFetchedMessages — lets openDM consume the
+    // first message page the backend already returns (P1j) without this
+    // module knowing about the message cache's internals.
+    seedMessages: (channelId: string, messages: ChatMessage[]) => void;
 }
 
 // DM conversation list, unread/preview state and typing indicators.
 // Extracted verbatim from stores/chat.ts.
 export function useDMState(deps: DMStateDeps) {
-    const { activeChannelId, homeView, shouldShowFriends, socket, fetchMessages } = deps;
+    const { activeChannelId, homeView, shouldShowFriends, socket, fetchMessages, seedMessages } = deps;
 
     const activeDMUser = ref<DMFriend | null>(null);
 
@@ -25,7 +30,11 @@ export function useDMState(deps: DMStateDeps) {
     // cada entrada referencia el canal y el otro participante. friendId/
     // channelId lookups go through a `.find()` over this instead of a
     // separate Map — the list is small (one entry per DM ever opened).
-    const conversations = ref<DMConversation[]>([]);
+    // Seeded from the persisted cache for an instant sidebar paint;
+    // fetchDMConversations() always revalidates right after. lastMessages/
+    // unreadCounts below are Maps derived from that response — not persisted,
+    // they repopulate from the same revalidation.
+    const conversations = ref<DMConversation[]>(hydrateCache<DMConversation[]>(NEXO_CACHE_DM_CONVERSATIONS_KEY, 1) ?? []);
     // Unread counts: friendId -> count
     const unreadCounts = ref<Map<string, number>>(new Map());
     // Last messages: friendId -> LastMessage
@@ -78,10 +87,13 @@ export function useDMState(deps: DMStateDeps) {
     const fetchDMConversations = async () => {
         try {
             const response = await api.get('/friends/dm/conversations');
+            // Session may have ended while in flight: never re-populate (and
+            // persist) a logged-out user's data.
+            if (!useAuthStore().token) return;
 
             if (response.status === 200) {
                 const data = response.data;
-                console.log('[FETCH] Conversaciones DM received:', data);
+                if (import.meta.env.DEV) console.log('[FETCH] Conversaciones DM received:', data);
 
                 // La respuesta del backend es la fuente de verdad de la lista de DMs.
                 const nextConversations: DMConversation[] = [];
@@ -112,6 +124,7 @@ export function useDMState(deps: DMStateDeps) {
                 });
 
                 conversations.value = nextConversations;
+                persistCache(NEXO_CACHE_DM_CONVERSATIONS_KEY, 1, conversations.value);
             }
         } catch (error: any) {
             console.error('[FETCH] Error fetching DM conversations:', error.response?.status, error);
@@ -124,6 +137,7 @@ export function useDMState(deps: DMStateDeps) {
         clearUnread(friend.id);
         homeView.value = 'friends';
         activeDMUser.value = friend;
+        persistCache(NEXO_LAST_LOCATION_KEY, 1, { dmUserId: friend.id });
 
         // Abrir un DM siempre saca de la vista de comunidad activa — si no se
         // limpia, el Dashboard sigue mostrando el sidebar/layout de esa
@@ -185,7 +199,31 @@ export function useDMState(deps: DMStateDeps) {
             // Superseded by a newer openDM while this request was in flight.
             if (seq !== openDMSeq) return;
 
+            // P1(j): getOrCreateDM now returns the first message page inline.
+            // Seed the cache with it so activateDM's fetchMessages() call
+            // below sees a fresh cache hit and skips the redundant GET (see
+            // messageCache's 5s freshness gate). Older/degraded backends that
+            // don't send `messages` fall back to the old fetchMessages()-driven path.
+            const seededMessages: ChatMessage[] | null = Array.isArray(data.messages) ? data.messages : null;
+            if (seededMessages) {
+                seedMessages(data.channelId, seededMessages);
+            }
+
             activateDM(friend, data.channelId);
+
+            // activateDM's fetchMessages() call is now a cache-hit skipping the
+            // GET, so applyFetchedMessages' own DM-preview update never runs
+            // for this page (it also requires activeDMUser/activeChannelId to
+            // already be set, which they aren't yet at seed time above) — set
+            // the preview explicitly from the seeded page instead.
+            if (seededMessages && seededMessages.length > 0) {
+                const last = seededMessages[seededMessages.length - 1];
+                setActiveDMLastMessage({
+                    content: last.content,
+                    isMine: last.userId === authStore2.user?.id,
+                    createdAt: last.createdAt,
+                });
+            }
         } catch (error: any) {
             console.error('[OPENDM] Error:', error.response?.status, error);
         }
@@ -327,6 +365,7 @@ export function useDMState(deps: DMStateDeps) {
         unreadCounts.value.clear();
         lastMessages.value.clear();
         activeDMUser.value = null;
+        clearPersistedCache(NEXO_CACHE_DM_CONVERSATIONS_KEY);
     };
 
     return {

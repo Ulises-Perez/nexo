@@ -1,8 +1,8 @@
 import { defineStore } from 'pinia';
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
 import api from '../api/axios';
-import router from '../router';
 import { resetSessionState } from '../composables/useSessionReset';
+import { hydrateCache, persistCache, clearPersistedCache, NEXO_CACHE_ME_KEY } from '../composables/persistedCache';
 
 export interface UserConnection {
     id: string;
@@ -36,8 +36,18 @@ export interface User {
 export const useAuthStore = defineStore('auth', () => {
     const token = ref<string | null>(localStorage.getItem('nexo_token') || null);
     // The /users/me response is assigned wholesale, so every field of `User`
-    // (including the rich profile fields) is already mapped here.
-    const user = ref<User | null>(null);
+    // (including the rich profile fields) is already mapped here. Seeded from
+    // the persisted cache (token-scoped) so the avatar/username paint at t≈0
+    // instead of waiting for the first /users/me round-trip.
+    const user = ref<User | null>(token.value ? hydrateCache<User>(NEXO_CACHE_ME_KEY, 1) : null);
+
+    // Every wholesale `user.value =`/`authStore.user =` assignment (fetchUser,
+    // login via fetchUser, UserSettingsModal's profile save) re-persists here —
+    // one watcher instead of a call at each site.
+    // `deep` so in-place socket patches (status, avatar) are persisted too.
+    watch(user, (u) => {
+        if (u) persistCache(NEXO_CACHE_ME_KEY, 1, u);
+    }, { deep: true });
 
     const setToken = (newToken: string) => {
         token.value = newToken;
@@ -48,6 +58,7 @@ export const useAuthStore = defineStore('auth', () => {
         token.value = null;
         user.value = null;
         localStorage.removeItem('nexo_token');
+        clearPersistedCache(NEXO_CACHE_ME_KEY);
     };
 
     // Full logout: wipes every per-user store/cache (resetSessionState — this
@@ -63,11 +74,13 @@ export const useAuthStore = defineStore('auth', () => {
         if (!token.value) return;
         try {
             const response = await api.get('/users/me');
+            if (!token.value) return; // logged out while in flight
             user.value = response.data;
         } catch (error) {
+            // A 401 is already handled by the axios interceptor (logout +
+            // redirect). Anything else (offline, timeout, 5xx) must keep the
+            // cached session so the app stays usable from local data.
             console.error('Error fetching user', error);
-            removeToken();
-            router.push('/login');
         }
     };
 

@@ -157,7 +157,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
 import { useChatStore } from '../stores/chat';
@@ -182,6 +182,7 @@ import ScreenShareSelfPreview from '../components/ScreenShareSelfPreview.vue';
 import { useUserSettingsStore } from '../stores/userSettings';
 import { dialog } from '../composables/useDialog';
 import { toast } from '../composables/useToast';
+import { hydrateCache, persistCache, NEXO_LAST_LOCATION_KEY } from '../composables/persistedCache';
 
 const authStore = useAuthStore();
 const chatStore = useChatStore();
@@ -236,13 +237,14 @@ const syncVoiceForCommunity = (communityId: string) => {
   voiceStore.syncVoiceStates(voiceChannelIds);
 };
 
-watch(() => communityStore.communities, () => {
-  if (communityStore.activeCommunityId) {
-    syncVoiceForCommunity(communityStore.activeCommunityId);
-    // Recargar miembros (cubre community_updated: nuevos roles, asignaciones, etc.)
-    communityStore.loadActiveMembers(communityStore.activeCommunityId);
-  }
-});
+// Removed: a shallow watch(() => communityStore.communities, ...) used to
+// reload members on every list change. It only ever fired on a full
+// `communities.value` reassignment (fetchCommunities/removeCommunityLocally),
+// never on the in-place mutations community_updated applies via
+// applyCommunityChange — so it didn't actually cover live role/member deltas
+// (those already patch activeMembers directly in the store). The store's own
+// `watch(activeCommunityId, loadActiveMembers)` still covers first selection
+// and explicit community switches.
 
 const goHome = () => {
   chatStore.homeView = 'friends';
@@ -259,6 +261,7 @@ const selectChannel = async (channelId: string) => {
   // Join first so the active channel is set before fetch: on a cache hit the
   // stale-while-revalidate path can render the cached list immediately.
   chatStore.joinChannel(channelId);
+  persistCache(NEXO_LAST_LOCATION_KEY, 1, { communityId: communityStore.activeCommunityId, channelId });
   await chatStore.fetchMessages(channelId);
   // El desplazamiento al fondo al abrir un canal lo maneja ChatArea (observa
   // activeChannelId y la lista de mensajes), de forma fiable en cache-hit y miss.
@@ -331,30 +334,39 @@ const handleLeaveCommunity = async (communityId: string, communityName: string) 
   }
 };
 
-// Close user panel on outside click
-const closeDropdown = (e: MouseEvent) => {
-  const target = e.target as HTMLElement;
-  if (!target.closest('.nav-squircle')) {
-    showUserPanel.value = false;
+// Restores { communityId, channelId } or { dmUserId } from the last session
+// against the hydrated (cached) communities/conversations, so a warm boot
+// paints the last-visited view instead of resetting to Home. Runs
+// synchronously, before any await, so it applies to the cache seeded at
+// store creation — not whatever fetchCommunities/fetchDMConversations later
+// bring back. Returns true if a location was restored.
+const restoreLastLocation = (): boolean => {
+  const saved = hydrateCache<{ communityId?: string; channelId?: string; dmUserId?: string }>(NEXO_LAST_LOCATION_KEY, 1);
+  if (!saved) return false;
+
+  if (saved.dmUserId) {
+    const conv = chatStore.conversations.find(c => c.friend.id === saved.dmUserId);
+    if (!conv) return false;
+    chatStore.openDM(conv.friend);
+    return true;
   }
+
+  if (saved.communityId && saved.channelId) {
+    const community = communityStore.communities.find(c => c.id === saved.communityId);
+    const channelExists = community?.categories.some(cat => cat.channels.some(ch => ch.id === saved.channelId));
+    if (!community || !channelExists) return false;
+    communityStore.setActiveCommunity(saved.communityId);
+    syncVoiceForCommunity(saved.communityId);
+    void selectChannel(saved.channelId);
+    return true;
+  }
+
+  return false;
 };
 
 onMounted(async () => {
-  document.addEventListener('click', closeDropdown);
-
-  chatStore.closeDM();
-  communityStore.setActiveCommunity('');
-  communityStore.setActiveChannel('');
-
-  if (!authStore.user && authStore.token) {
-    try {
-      await authStore.fetchUser();
-    } catch {
-      router.push('/login');
-      return;
-    }
-  }
-
+  // Socket first (and everything that binds to it) so the handshake and the
+  // boot-critical HTTP fetches below run concurrently instead of serially.
   chatStore.connectSocket();
   if (chatStore.socket) {
     voiceStore.bindSocket(chatStore.socket as unknown as Socket);
@@ -373,24 +385,53 @@ onMounted(async () => {
     };
     (chatStore.socket as unknown as Socket).io.on('reconnect', handleVoiceReconnect);
   }
-  await Promise.all([
-    communityStore.fetchCommunities(),
-    chatStore.fetchDMConversations(),
-  ]);
+
+  // Restore the last-visited view from the hydrated cache before any await —
+  // otherwise fall back to Home as before.
+  if (!restoreLastLocation()) {
+    chatStore.closeDM();
+    communityStore.setActiveCommunity('');
+    communityStore.setActiveChannel('');
+  }
+
+  const tasks: Promise<unknown>[] = [communityStore.fetchCommunities(), chatStore.fetchDMConversations()];
+  // `user` is cache-hydrated so the shell paints at once; still revalidate
+  // /users/me every boot (profile edits from another device, token validity).
+  if (authStore.token) tasks.push(authStore.fetchUser());
+
+  try {
+    await Promise.all(tasks);
+  } catch {
+    // fetchUser/fetchCommunities/fetchDMConversations already swallow their
+    // own errors (and the axios 401 interceptor already logs out on an
+    // expired token) — this is a last-resort net so an unexpected rejection
+    // never leaves a half-booted dashboard instead of routing to login.
+    router.push('/login');
+    return;
+  }
 
   // A community joined via invite right before navigating here: activate it
-  // now that the list is loaded (the reset above cleared any early selection).
+  // now that the list is loaded — wins over the restored location.
   const pendingId = communityStore.pendingCommunityId;
   if (pendingId) {
     communityStore.pendingCommunityId = '';
     if (communityStore.communities.some(c => c.id === pendingId)) {
       await selectCommunity(pendingId);
     }
+  } else if (communityStore.activeCommunityId) {
+    // Restored location revalidated against the fresh list: fall back to
+    // Home if the community/channel no longer exists.
+    const community = communityStore.communities.find(c => c.id === communityStore.activeCommunityId);
+    const channelStillExists = community?.categories.some(cat => cat.channels.some(ch => ch.id === communityStore.activeChannelId));
+    if (!community || !channelStillExists) {
+      chatStore.closeDM();
+      communityStore.setActiveCommunity('');
+      communityStore.setActiveChannel('');
+    }
   }
 });
 
 onUnmounted(() => {
-  document.removeEventListener('click', closeDropdown);
   screenShareStore.unbindSocket();
   voiceStore.unbindSocket();
   if (handleVoiceReconnect && chatStore.socket) {
