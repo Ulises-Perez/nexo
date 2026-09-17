@@ -29,9 +29,7 @@
         @click="$emit('close')"
         class="absolute top-4 right-4 w-8 h-8 flex items-center justify-center rounded-full bg-black/20 hover:bg-black/40 text-gray-300 transition-colors z-10"
       >
-        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-          <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
-        </svg>
+        <IconClose class="h-4 w-4" />
       </button>
 
       <!-- `community` is non-null whenever this modal is actually shown (BaseModal's
@@ -213,7 +211,7 @@
                 :showStatus="false"
               />
               <div class="min-w-0">
-                <p class="text-sm font-semibold truncate" :style="{ color: highestRoleColor(member) }">
+                <p class="text-sm font-semibold truncate" :style="{ color: communityStore.getMemberRoleColor(member.userId) ?? '#dbdee1' }">
                   {{ member.user.username }}<span class="text-gray-600 font-normal">#{{ member.user.tag }}</span>
                   <span v-if="member.isOwner" class="ml-1.5 text-[10px] text-amber-400" title="Dueño">👑</span>
                 </p>
@@ -329,6 +327,7 @@ import { useCommunityStore, Permissions } from '../stores/community';
 import type { Community, Role, CommunityMember, CommunityBan } from '../stores/community';
 import UserAvatar from './UserAvatar.vue';
 import BaseModal from './ui/BaseModal.vue';
+import IconClose from './ui/IconClose.vue';
 import { dialog } from '../composables/useDialog';
 import { toast } from '../composables/useToast';
 
@@ -507,7 +506,7 @@ const handleDeleteRole = async () => {
 const loadMembers = async () => {
   if (!props.community) return;
   isLoadingMembers.value = true;
-  members.value = await communityStore.fetchMembers(props.community.id);
+  members.value = await communityStore.getMembersCached(props.community.id);
   isLoadingMembers.value = false;
 };
 
@@ -516,11 +515,6 @@ const loadBans = async () => {
   isLoadingBans.value = true;
   bans.value = await communityStore.fetchBans(props.community.id);
   isLoadingBans.value = false;
-};
-
-const highestRoleColor = (member: CommunityMember): string => {
-  const colored = member.roles.find(r => r.color);
-  return colored?.color || '#dbdee1';
 };
 
 const toggleMemberRole = async (member: CommunityMember, roleId: string) => {

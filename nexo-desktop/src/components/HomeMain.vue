@@ -39,22 +39,6 @@
 
       <!-- Central View -->
       <div class="flex-1 flex flex-col pt-4 pr-1 pl-6">
-        <!-- Search bar -->
-        <div v-if="activeTab !== 'add'" class="w-full flex">
-            <div class="relative w-full mb-4">
-                <input
-                    type="text"
-                    placeholder="Buscar amigos…"
-                    class="w-full bg-[#2a2b30] border border-transparent focus:border-white/[0.06] text-white rounded-xl py-2.5 pl-10 pr-4 outline-none text-[13px] transition-all duration-200 placeholder-gray-600"
-                />
-                <div class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-600">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-                        <path fill-rule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" clip-rule="evenodd" />
-                    </svg>
-                </div>
-            </div>
-        </div>
-
         <h2 v-if="activeTab === 'online' || activeTab === 'all'" class="text-[11px] font-semibold text-gray-500 uppercase mb-4 tracking-[0.08em] mt-2">
           {{ filteredFriends.title }} — {{ filteredFriends.count }}
         </h2>
@@ -73,7 +57,7 @@
              <div
                 v-for="(friend, index) in filteredFriends.list"
                 :key="friend.id"
-                @click="openDM(friend)"
+                @click="chatStore.openDM(friend)"
                 class="flex items-center justify-between py-3 border-t border-white/[0.03] group hover:bg-white/[0.04] hover:rounded-xl px-3 -mx-1 cursor-pointer transition-all duration-200"
                 :class="{'border-t-0': index === 0}"
               >
@@ -88,15 +72,6 @@
                    <span class="font-semibold text-[14px] text-gray-100">{{ friend.username }}</span>
                    <span class="text-[12px] text-gray-500">{{ friend.status === 'online' ? 'En línea' : 'Desconectado' }}</span>
                  </div>
-               </div>
-
-               <!-- Action buttons -->
-               <div class="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-all duration-200">
-                  <div class="w-9 h-9 rounded-xl bg-white/[0.06] flex items-center justify-center hover:text-white hover:bg-white/[0.1] text-gray-500 cursor-pointer transition-all duration-200">
-                     <svg xmlns="http://www.w3.org/2000/svg" class="h-4.5 w-4.5" viewBox="0 0 20 20" fill="currentColor">
-                        <path fill-rule="evenodd" d="M18 10c0 3.866-3.582 7-8 7a8.841 8.841 0 01-4.083-.98L2 17l1.338-3.123C2.493 12.767 2 11.434 2 10c0-3.866 3.582-7 8-7s8 3.134 8 7zM7 9H5v2h2V9zm8 0h-2v2h2V9zM9 9h2v2H9V9z" clip-rule="evenodd" />
-                     </svg>
-                  </div>
                </div>
              </div>
           </div>
@@ -171,20 +146,6 @@
                </div>
            </div>
         </div>
-      </div>
-
-      <!-- Activity Sidebar (Right) -->
-      <div v-if="activeTab === 'online' || activeTab === 'all'" class="w-[340px] border-l border-white/[0.04] p-5 h-full hidden lg:block overflow-y-auto">
-         <h3 class="text-[15px] font-bold mb-4 text-white">Activo ahora</h3>
-         <div class="text-center mt-12">
-             <div class="w-14 h-14 mx-auto mb-4 rounded-2xl bg-white/[0.04] flex items-center justify-center">
-               <svg xmlns="http://www.w3.org/2000/svg" class="h-7 w-7 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M13 10V3L4 14h7v7l9-11h-7z" />
-               </svg>
-             </div>
-             <h4 class="font-semibold text-[14px] text-gray-300 mb-1.5">Por ahora, todo tranquilo</h4>
-             <p class="text-[12px] text-gray-600 leading-relaxed max-w-[220px] mx-auto">Cuando tus amigos estén activos, verás su actividad aquí.</p>
-         </div>
       </div>
 
     </main>
@@ -265,10 +226,6 @@ const hasPendingRequest = (userId: string): boolean => {
     return friendsStore.pendingRequests.some(
         r => r.senderId === userId || r.receiverId === userId
     );
-};
-
-const openDM = (friend: any) => {
-    chatStore.openDM(friend);
 };
 
 // Friends and pending requests are loaded once by HomeSidebar (mounted for

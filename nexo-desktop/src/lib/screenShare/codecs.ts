@@ -1,41 +1,24 @@
 import type { ScreenCodec } from './presets';
 
-export type { ScreenCodec } from './presets';
+// Preference order per codec choice. Anything not listed (retransmission/FEC
+// codecs like rtx/red/ulpfec/flexfec, or a codec outside this list) ranks
+// last and keeps its original relative order (stable sort).
+const PRIMARY: Record<ScreenCodec, string[]> = {
+    h264: ['video/h264', 'video/vp9', 'video/vp8'],
+    av1: ['video/av1', 'video/vp9', 'video/h264', 'video/vp8'],
+    vp9: ['video/vp9', 'video/h264', 'video/vp8'],
+    auto: ['video/vp9', 'video/h264', 'video/vp8'],
+};
 
 // Pure reordering of RTCRtpCodec entries by preference, without ever
-// dropping an entry — retransmission/FEC codecs (rtx/red/ulpfec/flexfec)
-// and anything not in the chosen primary order simply move to the back,
-// in their original relative order.
-export function orderScreenCodecs(available: RTCRtpCodec[], choice: ScreenCodec): RTCRtpCodec[] {
-    let primary: string[];
-    switch (choice) {
-        case 'h264':
-            primary = ['video/h264', 'video/vp9', 'video/vp8'];
-            break;
-        case 'av1':
-            primary = ['video/av1', 'video/vp9', 'video/h264', 'video/vp8'];
-            break;
-        case 'vp9':
-        case 'auto':
-        default:
-            primary = ['video/vp9', 'video/h264', 'video/vp8'];
-            break;
-    }
-
-    const primaryLower = primary.map((m) => m.toLowerCase());
-    const buckets: RTCRtpCodec[][] = primaryLower.map(() => []);
-    const rest: RTCRtpCodec[] = [];
-
-    for (const codec of available) {
-        const idx = primaryLower.indexOf(codec.mimeType.toLowerCase());
-        if (idx >= 0) {
-            buckets[idx].push(codec);
-        } else {
-            rest.push(codec);
-        }
-    }
-
-    return [...buckets.flat(), ...rest];
+// dropping an entry.
+function orderScreenCodecs(available: RTCRtpCodec[], choice: ScreenCodec): RTCRtpCodec[] {
+    const primary = PRIMARY[choice];
+    const rank = (c: RTCRtpCodec) => {
+        const idx = primary.indexOf(c.mimeType.toLowerCase());
+        return idx < 0 ? 99 : idx;
+    };
+    return [...available].sort((a, b) => rank(a) - rank(b));
 }
 
 // Applies codec ordering to a transceiver. Never throws: a failure here must

@@ -8,7 +8,6 @@ import { relaunch } from '@tauri-apps/plugin-process';
 export const useUpdaterStore = defineStore('updater', () => {
     const updateAvailable = ref(false);
     const version = ref<string | null>(null);
-    const notes = ref<string | null>(null);
     const isDownloading = ref(false);
     const downloadProgress = ref(0);
     const error = ref<string | null>(null);
@@ -24,7 +23,6 @@ export const useUpdaterStore = defineStore('updater', () => {
                 pendingUpdate = update;
                 updateAvailable.value = true;
                 version.value = update.version;
-                notes.value = update.body ?? null;
             }
         } catch (err) {
             error.value = err instanceof Error ? err.message : String(err);
@@ -74,7 +72,6 @@ export const useUpdaterStore = defineStore('updater', () => {
     return {
         updateAvailable,
         version,
-        notes,
         isDownloading,
         downloadProgress,
         error,

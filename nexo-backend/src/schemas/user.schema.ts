@@ -1,7 +1,7 @@
 // Zod schemas for /api/users routes.
 
 import { z } from 'zod';
-import { username, hexColor, httpUrl, longText, shortName, idParam } from '../lib/validation';
+import { username, hexColor, httpUrl, longText, shortName, idParam, blankToNull } from '../lib/validation';
 
 export { idParam };
 
@@ -24,28 +24,18 @@ export const CONNECTION_PLATFORMS = [
 // Optional field: absent (undefined) means "leave untouched" in a PATCH;
 // null or an empty/whitespace-only string both clear the field to null;
 // otherwise the trimmed value is kept (validated against `max`).
-const nullableText = (max: number) =>
-    z
-        .union([longText(max), z.null()])
-        .optional()
-        .transform((v) => (v === undefined ? undefined : v === null ? null : v.length > 0 ? v : null));
+const nullableText = (max: number) => blankToNull(longText(max));
 
 // Same "absent/blank -> null" collapsing, but for a URL field: a non-empty
 // value must be a valid http(s) URL.
-const nullableUrl = z
-    .union([z.literal(''), httpUrl, z.null()])
-    .optional()
-    .transform((v) => (v === undefined ? undefined : v === null || v === '' ? null : v));
+const nullableUrl = blankToNull(httpUrl);
 
 // Same collapsing for a hex color field.
-const nullableHex = z
-    .union([z.literal(''), hexColor, z.null()])
-    .optional()
-    .transform((v) => (v === undefined ? undefined : v === null || v === '' ? null : v));
+const nullableHex = blankToNull(hexColor);
 
-// Bounded, non-strict-enum strings (mirrors voiceState.ts's
-// validateSharingInfo): a new preset/codec/optimizeFor value added on the
-// client never requires a backend deploy. `null` is intentionally not
+// Bounded, non-strict-enum strings (mirrors the same-shaped validation in
+// sockets/index.ts's start_screen_share handler): a new preset/codec/optimizeFor
+// value added on the client never requires a backend deploy. `null` is intentionally not
 // accepted — clearing the preference is not a product need, and Prisma's
 // `Json?` update input treats plain `null` differently from `Prisma.JsonNull`.
 export const screenSharePrefsSchema = z
@@ -80,8 +70,5 @@ export const addConnectionSchema = z.object({
         .refine((v) => (CONNECTION_PLATFORMS as readonly string[]).includes(v), 'Invalid platform'),
     name: shortName(80),
     // Absent, null or blank all mean "no URL" for a connection.
-    url: z
-        .union([longText(300), z.null()])
-        .optional()
-        .transform((v) => (v === undefined || v === null ? null : v.length > 0 ? v : null)),
+    url: blankToNull(longText(300), { collapseUndefined: true }),
 });

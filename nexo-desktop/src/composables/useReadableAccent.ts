@@ -17,22 +17,14 @@ interface RGB {
 // (so callers can fall back gracefully on garbage or empty input).
 function parseHex(hex: string | null | undefined): RGB | null {
     if (!hex) return null;
-    const value = hex.trim().replace(/^#/, '');
-    if (value.length === 3) {
-        const r = parseInt(value[0] + value[0], 16);
-        const g = parseInt(value[1] + value[1], 16);
-        const b = parseInt(value[2] + value[2], 16);
-        if ([r, g, b].some(Number.isNaN)) return null;
-        return { r, g, b };
-    }
-    if (value.length === 6) {
-        const r = parseInt(value.slice(0, 2), 16);
-        const g = parseInt(value.slice(2, 4), 16);
-        const b = parseInt(value.slice(4, 6), 16);
-        if ([r, g, b].some(Number.isNaN)) return null;
-        return { r, g, b };
-    }
-    return null;
+    let value = hex.trim().replace(/^#/, '');
+    if (value.length === 3) value = [...value].map(c => c + c).join('');
+    if (value.length !== 6) return null;
+    const r = parseInt(value.slice(0, 2), 16);
+    const g = parseInt(value.slice(2, 4), 16);
+    const b = parseInt(value.slice(4, 6), 16);
+    if ([r, g, b].some(Number.isNaN)) return null;
+    return { r, g, b };
 }
 
 // Standard WCAG relative luminance (sRGB -> linear -> weighted sum).
@@ -53,12 +45,7 @@ function contrastRatio(a: RGB, b: RGB): number {
     return (lighter + 0.05) / (darker + 0.05);
 }
 
-export interface ReadableAccentOptions {
-    // Surface the accent text sits on (defaults to the dark card surface).
-    surface?: string;
-    // Color used when the accent is too low-contrast for text.
-    fallbackNameColor?: string;
-}
+const SURFACE_RGB = parseHex(DEFAULT_SURFACE) ?? { r: 30, g: 31, b: 35 };
 
 /**
  * Guards user-chosen accent colors against unreadable combinations.
@@ -70,21 +57,15 @@ export interface ReadableAccentOptions {
  *   paired with a label color (#fff or #111) chosen by the accent's luminance,
  *   so the button label stays legible on any accent.
  */
-export function useReadableAccent(
-    accent: MaybeRefOrGetter<string | null | undefined>,
-    options: ReadableAccentOptions = {},
-) {
-    const surfaceRgb = parseHex(options.surface ?? DEFAULT_SURFACE) ?? { r: 30, g: 31, b: 35 };
-    const fallbackNameColor = options.fallbackNameColor ?? DEFAULT_NAME_COLOR;
-
+export function useReadableAccent(accent: MaybeRefOrGetter<string | null | undefined>) {
     const accentRgb = computed(() => parseHex(toValue(accent)));
 
     const nameColor = computed(() => {
         const rgb = accentRgb.value;
-        if (!rgb) return fallbackNameColor;
-        return contrastRatio(rgb, surfaceRgb) >= MIN_TEXT_CONTRAST
+        if (!rgb) return DEFAULT_NAME_COLOR;
+        return contrastRatio(rgb, SURFACE_RGB) >= MIN_TEXT_CONTRAST
             ? `#${toHex(rgb)}`
-            : fallbackNameColor;
+            : DEFAULT_NAME_COLOR;
     });
 
     const nameStyle = computed(() => ({ color: nameColor.value }));

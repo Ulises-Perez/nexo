@@ -13,7 +13,7 @@
         <!-- Acciones de categoría (con permiso) -->
         <template v-if="canManageChannels">
           <button
-            @click="openCategorySettings(category)"
+            @click="settingsCategory = category"
             class="opacity-0 group-hover/cat:opacity-100 text-gray-500 hover:text-gray-200 transition-all flex-shrink-0"
             title="Ajustes de la categoría"
           >
@@ -68,7 +68,7 @@
             <!-- Engranaje de ajustes del canal (con permiso) -->
             <button
               v-if="canManageChannels"
-              @click.stop="openChannelSettings(channel)"
+              @click.stop="settingsChannel = channel"
               class="opacity-0 group-hover/ch:opacity-100 text-gray-500 hover:text-gray-200 transition-all flex-shrink-0"
               title="Ajustes del canal"
             >
@@ -80,9 +80,9 @@
           </div>
 
           <!-- Participantes del canal de voz -->
-          <ul v-if="channel.type === 'voice' && voiceParticipants(channel.id).length > 0" class="ml-7 mb-1">
+          <ul v-if="channel.type === 'voice' && voiceStore.getParticipants(channel.id).length > 0" class="ml-7 mb-1">
             <li
-              v-for="participant in voiceParticipants(channel.id)"
+              v-for="participant in voiceStore.getParticipants(channel.id)"
               :key="participant.socketId"
               @click="openMenu(participant, $event)"
               @contextmenu.prevent.stop="openMenu(participant, $event)"
@@ -154,17 +154,36 @@
     </div>
 
     <!-- Modal de ajustes de canal -->
-    <ChannelSettingsModal
+    <RenameDeleteModal
       :show="!!settingsChannel"
-      :channel="settingsChannel"
+      title="Configuración de canal"
+      :subtitle="settingsChannel?.name"
+      :name="settingsChannel?.name ?? ''"
+      name-label="Nombre del canal"
+      :hint="settingsChannel && settingsChannel.type !== 'voice' ? 'Los canales de texto usan minúsculas y guiones' : undefined"
+      delete-label="Eliminar canal"
+      delete-warning="Eliminar el canal borra todos sus mensajes. Esta acción no se puede deshacer."
+      :saving="isSavingChannel"
+      :deleting="isDeletingChannel"
       @close="settingsChannel = null"
+      @save="saveChannelName"
+      @delete="deleteChannelConfirm"
     />
 
     <!-- Modal de ajustes de categoría -->
-    <CategorySettingsModal
+    <RenameDeleteModal
       :show="!!settingsCategory"
-      :category="settingsCategory"
+      title="Configuración de categoría"
+      :subtitle="settingsCategory?.name"
+      :name="settingsCategory?.name ?? ''"
+      name-label="Nombre de la categoría"
+      delete-label="Eliminar categoría"
+      delete-warning="Eliminar la categoría borra TODOS sus canales y mensajes. Esta acción no se puede deshacer."
+      :saving="isSavingCategory"
+      :deleting="isDeletingCategory"
       @close="settingsCategory = null"
+      @save="saveCategoryName"
+      @delete="deleteCategoryConfirm"
     />
   </div>
 </template>
@@ -176,11 +195,13 @@ import type { Channel, Category } from '../stores/community';
 import { useVoiceStore } from '../stores/voice';
 import type { VoiceParticipant } from '../stores/voice';
 import { useScreenShareStore } from '../stores/screenShare';
+import { SCREEN_SHARE_PRESETS } from '../lib/screenShare/presets';
 import { useUserProfileStore } from '../stores/userProfile';
 import UserAvatar from './UserAvatar.vue';
-import ChannelSettingsModal from './ChannelSettingsModal.vue';
-import CategorySettingsModal from './CategorySettingsModal.vue';
+import RenameDeleteModal from './RenameDeleteModal.vue';
 import VoiceParticipantMenu from './VoiceParticipantMenu.vue';
+import { dialog } from '../composables/useDialog';
+import { toast } from '../composables/useToast';
 
 const props = defineProps<{
   categories: Category[];
@@ -200,32 +221,26 @@ const profileStore = useUserProfileStore();
 
 const settingsChannel = ref<Channel | null>(null);
 const settingsCategory = ref<Category | null>(null);
+const isSavingChannel = ref(false);
+const isDeletingChannel = ref(false);
+const isSavingCategory = ref(false);
+const isDeletingCategory = ref(false);
 const openMenuFor = ref<{ socketId: string; top: number; left: number; triggerEl: HTMLElement } | null>(null);
 
 const canManageChannels = computed(() => communityStore.can(Permissions.MANAGE_CHANNELS, props.communityId));
-
-const voiceParticipants = (channelId: string) => voiceStore.getParticipants(channelId);
 
 const watchParticipant = (participant: VoiceParticipant) => {
   if (!participant.shareId) return;
   screenShareStore.watchShare(participant.socketId, participant.shareId, participant.username);
 };
 
-// Human-readable preset label for the sharing tooltip — kept as a small local
-// lookup (rather than importing the full preset list) to keep this
-// component's diff small.
-const PRESET_LABELS: Record<string, string> = {
-  '720p30': '720p',
-  '1080p30': '1080p',
-  '1080p60': '1080p60',
-  '1440p60': '1440p60',
-  source: 'Source',
-};
-
 const sharingTooltip = (participant: VoiceParticipant): string => {
   const info = participant.sharingInfo;
   if (!info) return 'Mirar transmisión';
-  const presetLabel = PRESET_LABELS[info.presetId] ?? info.presetId;
+  // presetId comes from a peer over the socket, not our own preset list, so
+  // look it up defensively instead of the throwing getPreset() (an older/newer
+  // peer build could be sharing an id we don't recognize).
+  const presetLabel = SCREEN_SHARE_PRESETS.find(p => p.id === info.presetId)?.label ?? info.presetId;
   return `Compartiendo · ${presetLabel}${info.audio ? ' · audio' : ''}`;
 };
 
@@ -295,11 +310,61 @@ const handleChannelClick = (channel: Channel) => {
   }
 };
 
-const openChannelSettings = (channel: Channel) => {
-  settingsChannel.value = channel;
+const saveChannelName = async (name: string) => {
+  if (!settingsChannel.value || !name.trim()) return;
+  isSavingChannel.value = true;
+  const success = await communityStore.renameChannel(settingsChannel.value.id, name);
+  isSavingChannel.value = false;
+  if (success) {
+    settingsChannel.value = null;
+  } else {
+    toast.error('Hubo un error al guardar el canal.');
+  }
 };
 
-const openCategorySettings = (category: Category) => {
-  settingsCategory.value = category;
+const deleteChannelConfirm = async () => {
+  if (!settingsChannel.value) return;
+  const confirmed = await dialog.confirm({
+    message: `¿Eliminar el canal "${settingsChannel.value.name}" definitivamente?`,
+    danger: true,
+  });
+  if (!confirmed) return;
+  isDeletingChannel.value = true;
+  const success = await communityStore.deleteChannel(settingsChannel.value.id);
+  isDeletingChannel.value = false;
+  if (success) {
+    settingsChannel.value = null;
+  } else {
+    toast.error('Hubo un error al eliminar el canal.');
+  }
+};
+
+const saveCategoryName = async (name: string) => {
+  if (!settingsCategory.value || !name.trim()) return;
+  isSavingCategory.value = true;
+  const success = await communityStore.renameCategory(settingsCategory.value.id, name);
+  isSavingCategory.value = false;
+  if (success) {
+    settingsCategory.value = null;
+  } else {
+    toast.error('Hubo un error al guardar la categoría.');
+  }
+};
+
+const deleteCategoryConfirm = async () => {
+  if (!settingsCategory.value) return;
+  const confirmed = await dialog.confirm({
+    message: `¿Eliminar la categoría "${settingsCategory.value.name}" y TODOS sus canales definitivamente?`,
+    danger: true,
+  });
+  if (!confirmed) return;
+  isDeletingCategory.value = true;
+  const success = await communityStore.deleteCategory(settingsCategory.value.id);
+  isDeletingCategory.value = false;
+  if (success) {
+    settingsCategory.value = null;
+  } else {
+    toast.error('Hubo un error al eliminar la categoría.');
+  }
 };
 </script>

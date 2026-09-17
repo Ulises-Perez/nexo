@@ -49,13 +49,13 @@
               </div>
               <div class="flex gap-2">
                 <button
-                  @click="acceptRequest(request.id)"
+                  @click="friendsStore.acceptRequest(request.id)"
                   class="bg-emerald-500 hover:bg-emerald-400 text-white text-[12px] font-semibold px-3.5 py-1.5 rounded-lg transition-all duration-200 shadow-sm shadow-emerald-500/20"
                 >
                   Aceptar
                 </button>
                 <button
-                  @click="rejectRequest(request.id)"
+                  @click="friendsStore.rejectRequest(request.id)"
                   class="bg-white/[0.06] hover:bg-white/[0.1] text-gray-300 text-[12px] font-semibold px-3.5 py-1.5 rounded-lg transition-all duration-200"
                 >
                   Rechazar
@@ -77,14 +77,6 @@ import UserAvatar from './UserAvatar.vue';
 
 const friendsStore = useFriendsStore();
 const authStore = useAuthStore();
-
-const acceptRequest = async (requestId: string) => {
-  await friendsStore.acceptRequest(requestId);
-};
-
-const rejectRequest = async (requestId: string) => {
-  await friendsStore.rejectRequest(requestId);
-};
 
 onMounted(async () => {
   // Cargar las solicitudes pendientes si todavía no se trajeron.

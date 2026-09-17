@@ -3,21 +3,8 @@
 // duplicating logic, and so MessageList's template no longer calls them
 // per-row (that work is precomputed once per message instead).
 
-export const isSameDay = (date1: string, date2: string): boolean => {
-    const d1 = new Date(date1);
-    const d2 = new Date(date2);
-    return d1.getFullYear() === d2.getFullYear()
-        && d1.getMonth() === d2.getMonth()
-        && d1.getDate() === d2.getDate();
-};
-
-export const isTimeDiffLarge = (date1: string, date2: string): boolean => {
-    const diff = Math.abs(new Date(date1).getTime() - new Date(date2).getTime());
-    return diff > 5 * 60 * 1000; // 5 minutos
-};
-
-// Timestamp-based variants: avoid re-parsing the same createdAt string twice
-// when the caller already has both messages' parsed timestamps at hand.
+// Timestamp-based: avoid re-parsing the same createdAt string twice when the
+// caller already has both messages' parsed timestamps at hand.
 export const isSameDayMs = (t1: number, t2: number): boolean => {
     const d1 = new Date(t1);
     const d2 = new Date(t2);
@@ -30,16 +17,26 @@ export const isTimeDiffLargeMs = (t1: number, t2: number): boolean => {
     return Math.abs(t1 - t2) > 5 * 60 * 1000; // 5 minutos
 };
 
-export const formatDateSeparator = (dateStr: string): string => {
-    const date = new Date(dateStr);
-    const now = new Date();
+// 'Hoy'/'Ayer' label for a timestamp, or null when it's neither (caller falls
+// back to a full date). Shared by formatDateSeparator/formatTimestamp.
+const dayLabel = (ms: number): 'Hoy' | 'Ayer' | null => {
+    const now = Date.now();
+    if (isSameDayMs(ms, now)) return 'Hoy';
     const yesterday = new Date(now);
     yesterday.setDate(yesterday.getDate() - 1);
+    if (isSameDayMs(ms, yesterday.getTime())) return 'Ayer';
+    return null;
+};
 
-    if (isSameDay(dateStr, now.toISOString())) return 'Hoy';
-    if (isSameDay(dateStr, yesterday.toISOString())) return 'Ayer';
+export const formatDateSeparator = (dateStr: string): string => {
+    const ms = Date.parse(dateStr);
+    return dayLabel(ms) ?? formatLongDate(dateStr);
+};
 
-    return date.toLocaleDateString('es-ES', {
+// Full "day month year" date, e.g. member-since/created-at displays.
+// Shared by DMUserCard.vue and UserProfileModal.vue.
+export const formatLongDate = (dateStr: string): string => {
+    return new Date(dateStr).toLocaleDateString('es-ES', {
         day: 'numeric',
         month: 'long',
         year: 'numeric'
@@ -47,15 +44,12 @@ export const formatDateSeparator = (dateStr: string): string => {
 };
 
 export const formatTimestamp = (dateStr: string): string => {
-    const date = new Date(dateStr);
-    const now = new Date();
+    const ms = Date.parse(dateStr);
+    const date = new Date(ms);
     const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-    if (isSameDay(dateStr, now.toISOString())) return `Hoy a las ${time}`;
-
-    const yesterday = new Date(now);
-    yesterday.setDate(yesterday.getDate() - 1);
-    if (isSameDay(dateStr, yesterday.toISOString())) return `Ayer a las ${time}`;
+    const label = dayLabel(ms);
+    if (label) return `${label} a las ${time}`;
 
     return `${date.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' })} ${time}`;
 };
@@ -66,15 +60,21 @@ export const formatCompactTime = (ms: number): string => {
     return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 };
 
+// Deterministic string hash (djb2-ish), shared by every "pick a color/gradient
+// from the username" spot in the app (this file, useUserBanner.ts, UserAvatar.vue).
+export const hashString = (value: string): number => {
+    let hash = 0;
+    for (let i = 0; i < value.length; i++) {
+        hash = value.charCodeAt(i) + ((hash << 5) - hash);
+    }
+    return hash;
+};
+
 export const getUsernameColor = (username: string): string => {
     const colors = [
         '#e74c8b', '#e8a52e', '#43b581', '#5865f2', '#ed4245',
         '#f47b67', '#9b59b6', '#1abc9c', '#e67e22', '#3498db',
         '#2ecc71', '#e91e63', '#ff7043', '#ab47bc', '#26c6da',
     ];
-    let hash = 0;
-    for (let i = 0; i < username.length; i++) {
-        hash = username.charCodeAt(i) + ((hash << 5) - hash);
-    }
-    return colors[Math.abs(hash) % colors.length];
+    return colors[Math.abs(hashString(username)) % colors.length];
 };

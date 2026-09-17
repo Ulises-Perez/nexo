@@ -4,8 +4,7 @@
     <div
       v-if="pendingAttachments.length > 0"
       class="mx-4 mb-2 bg-[#232428] rounded-lg p-3"
-      @dragover.prevent="isDragOver = true"
-      @dragleave="isDragOver = false"
+      @dragover.prevent
       @drop.prevent="handleDrop"
     >
       <!-- Preview area -->
@@ -15,69 +14,36 @@
           :key="attachment.id"
           class="attachment-preview relative group flex-shrink-0"
         >
-          <!-- Image preview -->
-          <div v-if="attachment.type === 'image' && attachment.status !== 'uploading'" class="relative">
+          <div class="relative">
             <img
+              v-if="attachment.type === 'image' && attachment.status !== 'uploading'"
               :src="attachment.previewUrl"
               class="w-32 h-32 object-cover rounded-lg"
             />
-            <button
-              @click.stop="removeAttachment(attachment.id)"
-              class="absolute top-1 right-1 w-6 h-6 bg-black/70 rounded-full text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-            >
-              <span class="text-sm font-bold">×</span>
-            </button>
-            <p class="text-[11px] text-gray-400 truncate max-w-[128px] mt-1">{{ attachment.file.name }}</p>
-          </div>
-
-          <!-- Video preview -->
-          <div v-else-if="attachment.type === 'video' && attachment.status !== 'uploading'" class="relative">
             <video
+              v-else-if="attachment.type === 'video' && attachment.status !== 'uploading'"
               :src="attachment.previewUrl"
               class="w-32 h-32 object-cover rounded-lg"
               muted
             />
-            <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
+            <div v-else class="w-32 h-32 bg-[#1a1a1f] rounded-lg flex items-center justify-center">
+              <span class="text-4xl">{{ attachment.type === 'audio' ? '🎵' : '📄' }}</span>
+            </div>
+
+            <div v-if="attachment.type === 'video' && attachment.status !== 'uploading'" class="absolute inset-0 flex items-center justify-center pointer-events-none">
               <div class="w-10 h-10 bg-black/50 rounded-full flex items-center justify-center">
                 <span class="text-white text-xl">▶</span>
               </div>
             </div>
-            <button
-              @click.stop="removeAttachment(attachment.id)"
-              class="absolute top-1 right-1 w-6 h-6 bg-black/70 rounded-full text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-            >
-              <span class="text-sm font-bold">×</span>
-            </button>
-            <p class="text-[11px] text-gray-400 truncate max-w-[128px] mt-1">{{ attachment.file.name }}</p>
-          </div>
 
-          <!-- Audio preview -->
-          <div v-else-if="attachment.type === 'audio'" class="relative">
-            <div class="w-32 h-32 bg-[#1a1a1f] rounded-lg flex flex-col items-center justify-center">
-              <span class="text-4xl mb-2">🎵</span>
-              <p class="text-xs text-gray-400 truncate max-w-[128px] px-1">{{ attachment.file.name }}</p>
-            </div>
             <button
-              @click.stop="removeAttachment(attachment.id)"
+              @click.stop="$emit('remove-attachment', attachment.id)"
               class="absolute top-1 right-1 w-6 h-6 bg-black/70 rounded-full text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
             >
               <span class="text-sm font-bold">×</span>
             </button>
           </div>
-
-          <!-- File preview (generic) -->
-          <div v-else class="relative">
-            <div class="w-32 h-32 bg-[#1a1a1f] rounded-lg flex flex-col items-center justify-center">
-              <span class="text-4xl mb-2">📄</span>
-              <p class="text-xs text-gray-400 truncate max-w-[128px] px-1">{{ attachment.file.name }}</p>
-            </div>
-            <button
-              @click.stop="removeAttachment(attachment.id)"
-              class="absolute top-1 right-1 w-6 h-6 bg-black/70 rounded-full text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-            >
-              <span class="text-sm font-bold">×</span>
-            </button>
-          </div>
+          <p class="text-[11px] text-gray-400 truncate max-w-[128px] mt-1">{{ attachment.file.name }}</p>
 
           <!-- Progress for uploading -->
           <div
@@ -137,11 +103,6 @@
       />
 
       <div class="absolute right-2 flex items-center gap-0.5">
-        <button type="button" class="p-2 rounded-lg text-gray-600 hover:text-gray-400 hover:bg-white/[0.06] transition-all duration-200">
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M14.828 14.828a4 4 0 01-5.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
-        </button>
         <button
           type="submit"
           :disabled="!canSend"
@@ -159,17 +120,7 @@
 
 <script setup lang="ts">
 import { ref, computed } from 'vue';
-
-interface PendingAttachment {
-  id: string;
-  file: File;
-  type: string;
-  status: 'pending' | 'uploading' | 'completed' | 'error';
-  objectKey?: string;
-  cdnUrl?: string;
-  error?: string;
-  previewUrl?: string;
-}
+import type { PendingAttachment } from '../stores/chat/types';
 
 const props = defineProps<{
   isInputEnabled: boolean;
@@ -186,7 +137,6 @@ const emit = defineEmits<{
 }>();
 
 const fileInput = ref<HTMLInputElement | null>(null);
-const isDragOver = ref(false);
 const localMessage = ref('');
 
 const canSend = computed(() => {
@@ -240,15 +190,10 @@ async function handleFileSelect(event: Event) {
 }
 
 async function handleDrop(event: DragEvent) {
-  isDragOver.value = false;
   if (event.dataTransfer?.files) {
     for (const file of Array.from(event.dataTransfer.files)) {
       await emit('upload', file);
     }
   }
-}
-
-function removeAttachment(id: string) {
-  emit('remove-attachment', id);
 }
 </script>

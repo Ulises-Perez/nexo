@@ -1,6 +1,10 @@
+import { z } from 'zod';
 import { prisma } from '../db/prisma';
 import { getIO } from '../sockets/io';
 import { conflict, isPrismaError, notFound } from '../lib/errors';
+import { USER_SUMMARY_SELECT } from '../lib/selects';
+import { getFriendIds, getCommunityIds } from '../lib/social';
+import type { updateMeSchema, addConnectionSchema } from '../schemas/user.schema';
 
 const MAX_CONNECTIONS_PER_USER = 10;
 
@@ -49,14 +53,6 @@ const PUBLIC_SELECT = {
     },
 };
 
-const SUMMARY_SELECT = {
-    id: true,
-    username: true,
-    tag: true,
-    avatarUrl: true,
-    status: true,
-};
-
 export async function getMe(userId: string) {
     const user = await prisma.user.findUnique({
         where: { id: userId },
@@ -68,18 +64,6 @@ export async function getMe(userId: string) {
     }
 
     return user;
-}
-
-export interface UpdateMeInput {
-    username?: string;
-    avatarUrl?: string | null;
-    bannerUrl?: string | null;
-    bannerColor?: string | null;
-    accentColor?: string | null;
-    bio?: string | null;
-    pronouns?: string | null;
-    customStatus?: string | null;
-    screenSharePrefs?: { presetId: string; optimizeFor: string; codec: string };
 }
 
 // Fields that are broadcast to communities/friends via `user_updated`. The
@@ -96,28 +80,13 @@ const PUBLIC_PATCH_KEYS = [
     'customStatus',
 ] as const;
 
-export async function updateMe(userId: string, input: UpdateMeInput) {
+export async function updateMe(userId: string, input: z.infer<typeof updateMeSchema>) {
     let user;
     try {
         user = await prisma.user.update({
             where: { id: userId },
             data: input,
-            select: {
-                id: true,
-                username: true,
-                tag: true,
-                email: true,
-                avatarUrl: true,
-                status: true,
-                bio: true,
-                bannerUrl: true,
-                bannerColor: true,
-                accentColor: true,
-                pronouns: true,
-                customStatus: true,
-                screenSharePrefs: true,
-                createdAt: true,
-            },
+            select: ME_SELECT,
         });
     } catch (err) {
         if (isPrismaError(err, 'P2002')) {
@@ -151,24 +120,16 @@ export async function updateMe(userId: string, input: UpdateMeInput) {
             },
         };
 
-        const [memberships, friendships] = await Promise.all([
-            prisma.communityMember.findMany({
-                where: { userId },
-                select: { communityId: true },
-            }),
-            prisma.friendship.findMany({
-                where: { OR: [{ userAId: userId }, { userBId: userId }] },
-            }),
+        const [communityIds, friendIds] = await Promise.all([
+            getCommunityIds(userId),
+            getFriendIds(userId),
         ]);
 
         // One multi-room emit instead of a loop of emits: with the Redis
         // adapter every io.to() is a publish, so batching matters.
         const rooms = new Set<string>([`user:${userId}`]);
-        memberships.forEach((m) => rooms.add(`community:${m.communityId}`));
-        friendships.forEach((f) => {
-            const friendId = f.userAId === userId ? f.userBId : f.userAId;
-            rooms.add(`user:${friendId}`);
-        });
+        communityIds.forEach((id) => rooms.add(`community:${id}`));
+        friendIds.forEach((id) => rooms.add(`user:${id}`));
         io.to(Array.from(rooms)).emit('user_updated', payload);
     }
 
@@ -181,7 +142,7 @@ export async function search(userId: string, query: string) {
         const [uname, tag] = query.split('#');
         const user = await prisma.user.findFirst({
             where: { username: uname, tag, id: { not: userId } },
-            select: SUMMARY_SELECT,
+            select: USER_SUMMARY_SELECT,
         });
 
         if (user) {
@@ -195,7 +156,7 @@ export async function search(userId: string, query: string) {
             username: { contains: query, mode: 'insensitive' },
             id: { not: userId },
         },
-        select: SUMMARY_SELECT,
+        select: USER_SUMMARY_SELECT,
         take: 20,
     });
 }
@@ -213,13 +174,7 @@ export async function getById(targetId: string) {
     return user;
 }
 
-export interface AddConnectionInput {
-    platform: string;
-    name: string;
-    url: string | null;
-}
-
-export async function addConnection(userId: string, input: AddConnectionInput) {
+export async function addConnection(userId: string, input: z.infer<typeof addConnectionSchema>) {
     return prisma.$transaction(async (tx) => {
         const count = await tx.userConnection.count({ where: { userId } });
         if (count >= MAX_CONNECTIONS_PER_USER) {
@@ -254,46 +209,31 @@ export async function removeConnection(userId: string, connectionId: string) {
     return { ok: true };
 }
 
-async function fetchMutualFriends(userId: string, targetId: string) {
-    const otherId = (selfId: string) => (f: { userAId: string; userBId: string }) =>
-        f.userAId === selfId ? f.userBId : f.userAId;
-
-    const [myFriendships, targetFriendships] = await Promise.all([
-        prisma.friendship.findMany({
-            where: { OR: [{ userAId: userId }, { userBId: userId }] },
-            select: { userAId: true, userBId: true },
-        }),
-        prisma.friendship.findMany({
-            where: { OR: [{ userAId: targetId }, { userBId: targetId }] },
-            select: { userAId: true, userBId: true },
-        }),
+export async function getMutualFriends(userId: string, targetId: string) {
+    const [myFriendIds, targetFriendIds] = await Promise.all([
+        getFriendIds(userId),
+        getFriendIds(targetId),
     ]);
 
-    const myFriendIds = new Set(myFriendships.map(otherId(userId)));
-    const targetFriendIds = new Set(targetFriendships.map(otherId(targetId)));
-
-    const mutualIds = [...myFriendIds].filter(
-        (fid) => targetFriendIds.has(fid) && fid !== userId && fid !== targetId
-    );
+    const targetSet = new Set(targetFriendIds);
+    const mutualIds = myFriendIds.filter((fid) => targetSet.has(fid) && fid !== userId && fid !== targetId);
 
     if (mutualIds.length === 0) return [];
 
     return prisma.user.findMany({
         where: { id: { in: mutualIds } },
-        select: SUMMARY_SELECT,
+        select: USER_SUMMARY_SELECT,
     });
 }
 
-async function fetchMutualCommunities(userId: string, targetId: string) {
-    const [myMemberships, targetMemberships] = await Promise.all([
-        prisma.communityMember.findMany({ where: { userId }, select: { communityId: true } }),
-        prisma.communityMember.findMany({ where: { userId: targetId }, select: { communityId: true } }),
+export async function getMutualCommunities(userId: string, targetId: string) {
+    const [myCommunityIds, targetCommunityIds] = await Promise.all([
+        getCommunityIds(userId),
+        getCommunityIds(targetId),
     ]);
 
-    const targetCommunityIds = new Set(targetMemberships.map((m) => m.communityId));
-    const mutualCommunityIds = myMemberships
-        .map((m) => m.communityId)
-        .filter((cid) => targetCommunityIds.has(cid));
+    const targetSet = new Set(targetCommunityIds);
+    const mutualCommunityIds = myCommunityIds.filter((cid) => targetSet.has(cid));
 
     if (mutualCommunityIds.length === 0) return [];
 
@@ -301,14 +241,6 @@ async function fetchMutualCommunities(userId: string, targetId: string) {
         where: { id: { in: mutualCommunityIds } },
         select: { id: true, name: true, iconUrl: true },
     });
-}
-
-export async function getMutualFriends(userId: string, targetId: string) {
-    return fetchMutualFriends(userId, targetId);
-}
-
-export async function getMutualCommunities(userId: string, targetId: string) {
-    return fetchMutualCommunities(userId, targetId);
 }
 
 // One round-trip for a user's profile card (profile + both "in common"
@@ -319,8 +251,8 @@ export async function getMutualCommunities(userId: string, targetId: string) {
 export async function getProfileCard(userId: string, targetId: string) {
     const [user, mutualFriends, mutualCommunities] = await Promise.all([
         prisma.user.findUnique({ where: { id: targetId }, select: PUBLIC_SELECT }),
-        fetchMutualFriends(userId, targetId),
-        fetchMutualCommunities(userId, targetId),
+        getMutualFriends(userId, targetId),
+        getMutualCommunities(userId, targetId),
     ]);
 
     if (!user) {

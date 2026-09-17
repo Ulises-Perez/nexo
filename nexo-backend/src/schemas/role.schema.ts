@@ -18,3 +18,6 @@ export const updateRoleSchema = z.object({
 export const setMemberRolesSchema = z.object({
     roleIds: z.array(uuid).max(50),
 });
+
+export type CreateRoleInput = z.infer<typeof createRoleSchema>;
+export type UpdateRoleInput = z.infer<typeof updateRoleSchema>;

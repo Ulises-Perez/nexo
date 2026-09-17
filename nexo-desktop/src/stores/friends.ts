@@ -24,18 +24,10 @@ export interface FriendRequest {
     };
 }
 
-export interface SearchResult {
-    id: string;
-    username: string;
-    tag: string;
-    avatarUrl: string | null;
-    status: string;
-}
-
 export const useFriendsStore = defineStore('friends', () => {
     const friends = ref<Friend[]>([]);
     const pendingRequests = ref<FriendRequest[]>([]);
-    const searchResults = ref<SearchResult[]>([]);
+    const searchResults = ref<Friend[]>([]);
     const isSearching = ref(false);
     const isLoading = ref(false);
 

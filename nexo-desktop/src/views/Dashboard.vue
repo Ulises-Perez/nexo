@@ -87,10 +87,8 @@
       :communities="communityStore.communities"
       :activeCommunityId="communityStore.activeCommunityId"
       :activeChannelId="communityStore.activeChannelId"
-      :activeDropdownId="activeDropdownId"
       :currentUserId="authStore.user?.id"
       @select-channel="selectChannel"
-      @toggle-dropdown="toggleCommunityDropdown"
       @generate-invite="generateAndCopyInvite"
       @leave="handleLeaveCommunity"
       @open-settings="openCommunitySettings"
@@ -105,18 +103,7 @@
     </div>
 
     <!-- Chat Area (DM or Channel) -->
-    <ChatArea
-      v-else
-      :activeChannelId="chatStore.activeChannelId"
-      :activeDMUser="chatStore.activeDMUser"
-      :messages="chatStore.messages"
-      :pendingAttachments="chatStore.pendingAttachments"
-      @close-dm="chatStore.closeDM()"
-      @send-message="handleSendMessage"
-      @upload-file="chatStore.uploadFile"
-      @remove-attachment="chatStore.removePendingAttachment"
-      @clear-completed-attachments="chatStore.clearCompletedAttachments"
-    />
+    <ChatArea v-else />
 
     <!-- User Panel Modal -->
     <UserPanel 
@@ -205,8 +192,11 @@ const userSettingsStore = useUserSettingsStore();
 const router = useRouter();
 
 const showCreateModal = ref(false);
-const activeDropdownId = ref<string | null>(null);
 const showUserPanel = ref(false);
+
+// Registered on the socket's Manager (`socket.io`) in onMounted, removed in
+// onUnmounted — the Manager can outlive a single socket instance.
+let handleVoiceReconnect: (() => void) | null = null;
 
 // Modales de gestión de comunidad
 const channelModalCommunityId = ref('');
@@ -224,18 +214,15 @@ const settingsCommunity = computed(() =>
 );
 
 const openCommunitySettings = (communityId: string) => {
-  activeDropdownId.value = null;
   settingsCommunityId.value = communityId;
 };
 
 const openCreateChannel = (communityId: string, categoryId: string) => {
-  activeDropdownId.value = null;
   channelModalCategoryId.value = categoryId;
   channelModalCommunityId.value = communityId;
 };
 
 const openCreateCategory = (communityId: string) => {
-  activeDropdownId.value = null;
   categoryModalCommunityId.value = communityId;
 };
 
@@ -289,18 +276,9 @@ const selectCommunity = async (communityId: string) => {
   communityStore.setActiveCommunity(communityId);
   syncVoiceForCommunity(communityId);
 
-  const community = communityStore.communities.find(c => c.id === communityId);
-  let defaultChannelId = '';
   // Por defecto abrir el primer canal de texto
-  if (community) {
-    for (const category of community.categories) {
-      const textChannel = category.channels.find(ch => ch.type !== 'voice');
-      if (textChannel) {
-        defaultChannelId = textChannel.id;
-        break;
-      }
-    }
-  }
+  const community = communityStore.communities.find(c => c.id === communityId);
+  const defaultChannelId = community?.categories.flatMap(c => c.channels).find(ch => ch.type !== 'voice')?.id ?? '';
 
   if (defaultChannelId) {
     await selectChannel(defaultChannelId);
@@ -312,8 +290,6 @@ const selectCommunity = async (communityId: string) => {
 
 const handleCommunityCreated = async (communityId: string) => {
   showCreateModal.value = false;
-  // Unirse a la sala de la nueva comunidad para recibir eventos en tiempo real
-  chatStore.socket?.emit('join_community_room', communityId);
   await selectCommunity(communityId);
 };
 
@@ -322,16 +298,7 @@ const handleJoinByCode = (code: string) => {
   router.push(`/invite/${code}`);
 };
 
-const toggleCommunityDropdown = (id: string) => {
-  if (activeDropdownId.value === id) {
-    activeDropdownId.value = null;
-  } else {
-    activeDropdownId.value = id;
-  }
-};
-
 const generateAndCopyInvite = async (communityId: string) => {
-  activeDropdownId.value = null;
   const code = await communityStore.generateInviteCode(communityId);
   if (code) {
     try {
@@ -347,7 +314,6 @@ const generateAndCopyInvite = async (communityId: string) => {
 };
 
 const handleLeaveCommunity = async (communityId: string, communityName: string) => {
-  activeDropdownId.value = null;
   const confirmed = await dialog.confirm({
     message: `¿Estás seguro de que deseas salir de la comunidad "${communityName}"? Perderás acceso a todos sus canales.`,
     danger: true,
@@ -365,21 +331,10 @@ const handleLeaveCommunity = async (communityId: string, communityName: string) 
   }
 };
 
-const handleSendMessage = (content: string, attachments: any[]) => {
-  if (chatStore.activeChannelId || chatStore.activeDMUser) {
-    chatStore.sendMessage(content, attachments);
-    // Scroll-to-bottom on send is ChatArea's responsibility (it watches the
-    // last message id and auto-scrolls when the user is near the bottom).
-  }
-};
-
-// Close dropdown and user panel on outside click
+// Close user panel on outside click
 const closeDropdown = (e: MouseEvent) => {
   const target = e.target as HTMLElement;
-  if (!target.closest('header')) {
-    activeDropdownId.value = null;
-  }
-  if (!target.closest('.user-floating-panel') && !target.closest('.nav-squircle')) {
+  if (!target.closest('.nav-squircle')) {
     showUserPanel.value = false;
   }
 };
@@ -409,13 +364,14 @@ onMounted(async () => {
     // haber quedado desactualizado (se perdieron los voice_state_update
     // emitidos mientras este socket estaba caído). Se resincroniza aparte
     // del auto-reingreso al canal propio que ya maneja voiceStore.bindSocket.
-    let hasConnectedBefore = false;
-    chatStore.socket.on('connect', () => {
-      if (hasConnectedBefore && communityStore.activeCommunityId) {
+    // socket.io-client emite 'reconnect' en el Manager solo en reconexiones
+    // reales, nunca en la conexión inicial.
+    handleVoiceReconnect = () => {
+      if (communityStore.activeCommunityId) {
         syncVoiceForCommunity(communityStore.activeCommunityId);
       }
-      hasConnectedBefore = true;
-    });
+    };
+    (chatStore.socket as unknown as Socket).io.on('reconnect', handleVoiceReconnect);
   }
   await Promise.all([
     communityStore.fetchCommunities(),
@@ -437,6 +393,10 @@ onUnmounted(() => {
   document.removeEventListener('click', closeDropdown);
   screenShareStore.unbindSocket();
   voiceStore.unbindSocket();
+  if (handleVoiceReconnect && chatStore.socket) {
+    (chatStore.socket as unknown as Socket).io.off('reconnect', handleVoiceReconnect);
+  }
+  handleVoiceReconnect = null;
   chatStore.disconnectSocket();
 });
 </script>

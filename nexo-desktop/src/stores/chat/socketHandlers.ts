@@ -5,11 +5,25 @@ import { useFriendsStore } from '../friends';
 import { useCommunityStore, type CommunityChange } from '../community';
 import { useVoiceStore } from '../voice';
 import router from '../../router';
-import { resetSessionState } from '../../composables/useSessionReset';
 import { dialog } from '../../composables/useDialog';
 import type { ChatMessage } from './types';
 import type { ChatMessageCache } from './messageCache';
 import type { ChatDMState } from './dms';
+
+// The rich profile fields carried by `user_updated`, patched onto whatever
+// local object mirrors that user (auth user, DMFriend) — see applyRichFields
+// below. Exported so dms.ts's applyUserUpdateToConversations can reuse this
+// shape instead of re-declaring it.
+export interface RichProfileFields {
+    bio?: string | null;
+    bannerUrl?: string | null;
+    bannerColor?: string | null;
+    accentColor?: string | null;
+    pronouns?: string | null;
+    customStatus?: string | null;
+}
+
+const RICH_FIELDS = ['bio', 'bannerUrl', 'bannerColor', 'accentColor', 'pronouns', 'customStatus'] as const;
 
 export interface ChatSocketContext {
     activeChannelId: Ref<string>;
@@ -49,33 +63,33 @@ function handleCommunityRemoved(communityId: string, notice: string, ctx: ChatSo
 // once per connectSocket() call), delegating to messageCache/dms and to the
 // other stores exactly as before. Other stores are resolved lazily (useXStore()
 // called inside each handler body) to stay safe against import cycles, same
-// as the pre-split code.
-export function registerChatSocketHandlers(socket: Socket, ctx: ChatSocketContext): void {
+// as the pre-split code. Returns a cleanup function that removes the one
+// listener bound to the socket's Manager (`socket.io`) instead of the socket
+// itself — the Manager can outlive this socket instance (multiplexed reuse),
+// so it isn't cleaned up by simply dropping the socket.
+export function registerChatSocketHandlers(socket: Socket, ctx: ChatSocketContext): () => void {
     const { activeChannelId, cache, dms, leaveChannel } = ctx;
-
-    // Scoped to this socket instance: a fresh connectSocket() call starts
-    // over, so the first 'connect' of a new instance is never a re-join.
-    let hasConnectedBefore = false;
 
     socket.on('connect', () => {
         console.log('🔗 Conectado al servidor de Sockets de Nexo', socket.id);
-
-        if (hasConnectedBefore) {
-            // Every reconnection arrives with a brand-new socket id and the
-            // server only puts a socket in a channel room on 'join_channel'.
-            // Without re-joining, the open channel silently stops receiving
-            // new_message / user_typing / message_updated until the user
-            // switches channels. Revalidate to fill the gap missed offline
-            // and refresh DM conversations to recover unread counters.
-            const channelId = activeChannelId.value;
-            if (channelId) {
-                socket.emit('join_channel', channelId);
-                void cache.revalidateMessages(channelId);
-            }
-            void dms.fetchDMConversations();
-        }
-        hasConnectedBefore = true;
     });
+
+    // Every reconnection arrives with a brand-new socket id and the server
+    // only puts a socket in a channel room on 'join_channel'. Without
+    // re-joining, the open channel silently stops receiving new_message /
+    // user_typing / message_updated until the user switches channels.
+    // Revalidate to fill the gap missed offline and refresh DM conversations
+    // to recover unread counters. socket.io-client emits 'reconnect' on the
+    // Manager only for actual reconnections, never the initial connect.
+    const handleReconnect = () => {
+        const channelId = activeChannelId.value;
+        if (channelId) {
+            socket.emit('join_channel', channelId);
+            void cache.revalidateMessages(channelId);
+        }
+        void dms.fetchDMConversations();
+    };
+    socket.io.on('reconnect', handleReconnect);
 
     socket.on('connect_error', (error) => {
         console.error('❌ Error de conexión al socket:', error.message);
@@ -85,8 +99,7 @@ export function registerChatSocketHandlers(socket: Socket, ctx: ChatSocketContex
         // Left alone the UI would look alive with nothing arriving in real
         // time; treat it like a REST 401 and send the user back to login.
         if (!socket.active) {
-            resetSessionState();
-            useAuthStore().removeToken();
+            useAuthStore().logout();
             router.push('/login');
         }
     });
@@ -147,20 +160,8 @@ export function registerChatSocketHandlers(socket: Socket, ctx: ChatSocketContex
         // Aplica los campos enriquecidos del perfil a un destino que los
         // soporta (auth user, DMFriend). Solo escribe los que vinieron en el
         // evento para no pisar datos con `undefined`.
-        const applyRichFields = (target: {
-            bio?: string | null;
-            bannerUrl?: string | null;
-            bannerColor?: string | null;
-            accentColor?: string | null;
-            pronouns?: string | null;
-            customStatus?: string | null;
-        }) => {
-            if ('bio' in u) target.bio = u.bio;
-            if ('bannerUrl' in u) target.bannerUrl = u.bannerUrl;
-            if ('bannerColor' in u) target.bannerColor = u.bannerColor;
-            if ('accentColor' in u) target.accentColor = u.accentColor;
-            if ('pronouns' in u) target.pronouns = u.pronouns;
-            if ('customStatus' in u) target.customStatus = u.customStatus;
+        const applyRichFields = (target: RichProfileFields) => {
+            for (const k of RICH_FIELDS) if (k in u) target[k] = u[k];
         };
 
         // Message authors: patch the visible (active) list now; every
@@ -242,8 +243,8 @@ export function registerChatSocketHandlers(socket: Socket, ctx: ChatSocketContex
                 const goneChannelId = communityStore.activeChannelId;
                 leaveChannel();
                 communityStore.setActiveChannel('');
-                cache.deleteChannelCache(goneChannelId);
-                cache.schedulePersistMessages();
+                cache.purgeChannels([goneChannelId]);
+                cache.persistNow();
             }
         }
     });
@@ -292,11 +293,6 @@ export function registerChatSocketHandlers(socket: Socket, ctx: ChatSocketContex
         );
     });
 
-    // friend_request_rejected: no-op — no outgoing-request state tracked on the frontend
-    socket.on('friend_request_rejected', (_payload: { friendshipId: string }) => {
-        // Intentionally empty: outgoing requests are not tracked in friendsStore
-    });
-
     socket.on('friend_removed', (payload: { userId: string }) => {
         const friendsStore = useFriendsStore();
         friendsStore.removeFriendLocally(payload.userId);
@@ -342,8 +338,5 @@ export function registerChatSocketHandlers(socket: Socket, ctx: ChatSocketContex
         });
     });
 
-    // member_unbanned: no-op — informational event, no store mutation required
-    socket.on('member_unbanned', (_payload: { communityId: string }) => {
-        // Intentionally empty: unbanned user client receives event but needs no store update
-    });
+    return () => socket.io.off('reconnect', handleReconnect);
 }

@@ -6,8 +6,8 @@ import { createAdapter } from '@socket.io/redis-adapter';
 // replica through Redis pub/sub. Without it Socket.io keeps its in-memory
 // adapter, which is correct for a single instance.
 //
-// NOTE: the voice roster (sockets/voiceState.ts) and the presence counters
-// (sockets/index.ts userSockets / pendingOffline) are still per-process.
+// NOTE: the voice roster (sockets/voiceState.ts) and the offline-announcement
+// debounce timer (sockets/index.ts pendingOffline) are still per-process.
 // Keep a single replica until those are moved to Redis as well.
 export async function createSocketAdapter(): Promise<ReturnType<typeof createAdapter> | null> {
     const url = process.env.REDIS_URL?.trim();

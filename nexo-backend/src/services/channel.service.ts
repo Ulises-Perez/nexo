@@ -1,8 +1,6 @@
 import { prisma } from '../db/prisma';
 import {
-    Permissions,
-    getMemberContext,
-    hasPermission,
+    requirePermission,
     getCommunityIdOfChannel,
     isUserMemberOfChannel,
 } from '../lib/permissions';
@@ -74,10 +72,7 @@ export function markChannelRead(channelId: string, userId: string) {
 }
 
 export async function createChannel(userId: string, communityId: string, data: CreateChannelInput) {
-    const ctx = await getMemberContext(userId, communityId);
-    if (!hasPermission(ctx, Permissions.MANAGE_CHANNELS)) {
-        throw forbidden('Missing permission: MANAGE_CHANNELS');
-    }
+    await requirePermission(userId, communityId, 'MANAGE_CHANNELS');
 
     // The category must belong to this community.
     const category = await prisma.category.findFirst({
@@ -110,10 +105,7 @@ export async function updateChannel(userId: string, channelId: string, data: Upd
     const communityId = await getCommunityIdOfChannel(channelId);
     if (!communityId) throw notFound('Channel not found');
 
-    const ctx = await getMemberContext(userId, communityId);
-    if (!hasPermission(ctx, Permissions.MANAGE_CHANNELS)) {
-        throw forbidden('Missing permission: MANAGE_CHANNELS');
-    }
+    await requirePermission(userId, communityId, 'MANAGE_CHANNELS');
 
     const existing = await prisma.channel.findUnique({ where: { id: channelId } });
     const channel = await prisma.channel.update({
@@ -132,17 +124,9 @@ export async function deleteChannel(userId: string, channelId: string) {
     const communityId = await getCommunityIdOfChannel(channelId);
     if (!communityId) throw notFound('Channel not found');
 
-    const ctx = await getMemberContext(userId, communityId);
-    if (!hasPermission(ctx, Permissions.MANAGE_CHANNELS)) {
-        throw forbidden('Missing permission: MANAGE_CHANNELS');
-    }
+    await requirePermission(userId, communityId, 'MANAGE_CHANNELS');
 
-    let attachmentKeys: string[] = [];
-    try {
-        attachmentKeys = await collectAttachmentKeys({ channelId });
-    } catch (error) {
-        console.error('[channel.service] Error collecting attachment keys before channel delete:', error);
-    }
+    const attachmentKeys = await collectAttachmentKeys({ channelId });
 
     const { count } = await prisma.channel.deleteMany({ where: { id: channelId } });
     if (count === 0) throw notFound('Channel not found');
@@ -153,10 +137,7 @@ export async function deleteChannel(userId: string, channelId: string) {
 }
 
 export async function createCategory(userId: string, communityId: string, data: CreateCategoryInput) {
-    const ctx = await getMemberContext(userId, communityId);
-    if (!hasPermission(ctx, Permissions.MANAGE_CHANNELS)) {
-        throw forbidden('Missing permission: MANAGE_CHANNELS');
-    }
+    await requirePermission(userId, communityId, 'MANAGE_CHANNELS');
 
     const lastCategory = await prisma.category.findFirst({
         where: { communityId },
@@ -182,10 +163,7 @@ export async function updateCategory(userId: string, categoryId: string, data: U
     const category = await prisma.category.findUnique({ where: { id: categoryId } });
     if (!category) throw notFound('Category not found');
 
-    const ctx = await getMemberContext(userId, category.communityId);
-    if (!hasPermission(ctx, Permissions.MANAGE_CHANNELS)) {
-        throw forbidden('Missing permission: MANAGE_CHANNELS');
-    }
+    await requirePermission(userId, category.communityId, 'MANAGE_CHANNELS');
 
     const updated = await prisma.category.update({
         where: { id: categoryId },
@@ -203,17 +181,9 @@ export async function deleteCategory(userId: string, categoryId: string) {
     const category = await prisma.category.findUnique({ where: { id: categoryId } });
     if (!category) throw notFound('Category not found');
 
-    const ctx = await getMemberContext(userId, category.communityId);
-    if (!hasPermission(ctx, Permissions.MANAGE_CHANNELS)) {
-        throw forbidden('Missing permission: MANAGE_CHANNELS');
-    }
+    await requirePermission(userId, category.communityId, 'MANAGE_CHANNELS');
 
-    let attachmentKeys: string[] = [];
-    try {
-        attachmentKeys = await collectAttachmentKeys({ categoryId });
-    } catch (error) {
-        console.error('[channel.service] Error collecting attachment keys before category delete:', error);
-    }
+    const attachmentKeys = await collectAttachmentKeys({ categoryId });
 
     // Cascades to the category's channels (and their messages).
     const { count } = await prisma.category.deleteMany({ where: { id: categoryId } });

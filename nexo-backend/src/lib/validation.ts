@@ -31,3 +31,30 @@ export const shortName = (max = 100) => z.string().trim().min(1).max(max);
 export const longText = (max: number) => z.string().trim().max(max);
 
 export const idParam = z.object({ id: uuid });
+
+// Collapses '' and null to null. By default an absent key (undefined) passes
+// through unchanged, so Prisma's update `data` skips the field entirely
+// (PATCH semantics: "not sent" means "leave untouched"). Pass
+// `{ collapseUndefined: true }` for a create-only field where "not sent"
+// should also mean "no value" instead of "leave untouched".
+export function blankToNull<T extends z.ZodTypeAny>(
+    schema: T,
+    opts: { collapseUndefined: true }
+): z.ZodType<z.infer<T> | null>;
+export function blankToNull<T extends z.ZodTypeAny>(
+    schema: T,
+    opts?: { collapseUndefined?: false }
+): z.ZodType<z.infer<T> | null | undefined>;
+export function blankToNull<T extends z.ZodTypeAny>(
+    schema: T,
+    opts: { collapseUndefined?: boolean } = {}
+) {
+    return z
+        .union([schema, z.literal(''), z.null()])
+        .optional()
+        .transform((v): z.infer<T> | null | undefined => {
+            if (v === undefined) return opts.collapseUndefined ? null : undefined;
+            if (v === null || v === '') return null;
+            return v as z.infer<T>;
+        });
+}

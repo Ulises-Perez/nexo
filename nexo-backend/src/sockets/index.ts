@@ -4,6 +4,7 @@ import { prisma } from '../db/prisma';
 import { Permissions, getMemberContext, hasPermission, getCommunityIdOfChannel, isUserMemberOfChannel } from '../lib/permissions';
 import { MAX_ATTACHMENTS_PER_MESSAGE, MAX_MESSAGE_LENGTH, validateAttachmentInput, type AttachmentInput } from '../lib/attachments';
 import { collectAttachmentKeys, purgeAttachmentObjects } from '../lib/attachmentCleanup';
+import { getFriendIds, getCommunityIds } from '../lib/social';
 import {
     addVoiceParticipant,
     removeVoiceParticipant,
@@ -15,8 +16,6 @@ import {
     setParticipantSharing,
     getVoiceStates,
 } from './voiceState';
-
-const userSockets = new Map<string, Set<string>>();
 
 // Offline announcements are debounced: a user whose last socket drops gets a
 // short grace window to come back (app restart, network blip, backend
@@ -104,15 +103,6 @@ const updateUserStatus = async (userId: string, status: string) => {
     });
 };
 
-const getFriendsOfUser = async (userId: string): Promise<string[]> => {
-    const friendships = await prisma.friendship.findMany({
-        where: {
-            OR: [{ userAId: userId }, { userBId: userId }],
-        },
-    });
-    return friendships.map(f => f.userAId === userId ? f.userBId : f.userAId);
-};
-
 // IDs de los usuarios con los que se comparte una conversación DM
 const getDMPartnersOfUser = async (userId: string): Promise<string[]> => {
     const conversations = await prisma.conversation.findMany({
@@ -129,7 +119,7 @@ const getDMPartnersOfUser = async (userId: string): Promise<string[]> => {
 // event twice.
 const emitStatusToFriends = async (io: Server, userId: string, status: string) => {
     const [friendIds, dmPartnerIds] = await Promise.all([
-        getFriendsOfUser(userId),
+        getFriendIds(userId),
         getDMPartnersOfUser(userId),
     ]);
 
@@ -142,7 +132,7 @@ const emitStatusToFriends = async (io: Server, userId: string, status: string) =
 const announceOffline = async (io: Server, userId: string) => {
     pendingOffline.delete(userId);
     // A socket may have connected while the timer was firing.
-    if (userSockets.has(userId)) return;
+    if ((io.sockets.adapter.rooms.get(`user:${userId}`)?.size ?? 0) > 0) return;
     try {
         await updateUserStatus(userId, 'offline');
         await emitStatusToFriends(io, userId, 'offline');
@@ -150,14 +140,6 @@ const announceOffline = async (io: Server, userId: string) => {
     } catch (error) {
         console.error('[Socket.io] Error notificando offline:', error);
     }
-};
-
-const getCommunityIdsOfUser = async (userId: string): Promise<string[]> => {
-    const memberships = await prisma.communityMember.findMany({
-        where: { userId },
-        select: { communityId: true },
-    });
-    return memberships.map(m => m.communityId);
 };
 
 // Route a message event to the right realtime audience.
@@ -239,14 +221,11 @@ export const setupSockets = (io: Server) => {
             pendingOffline.delete(userId);
         }
 
-        if (!userSockets.has(userId)) {
-            userSockets.set(userId, new Set());
-        }
-        userSockets.get(userId)!.add(socket.id);
-
         // Sala personal: sincrónico e infalible, se une antes que nada más
         // pueda fallar más abajo — así los DMs y eventos de estado le siguen
-        // llegando a este socket aunque el resto del setup falle.
+        // llegando a este socket aunque el resto del setup falle. También es
+        // la fuente de verdad para "cuántos sockets tiene este usuario"
+        // (io.sockets.adapter.rooms), reemplazando un Map propio.
         socket.join(`user:${userId}`);
 
         // Datos básicos del usuario (para typing y voz). Se hidratan en el
@@ -255,14 +234,15 @@ export const setupSockets = (io: Server) => {
         let me: { username: string; avatarUrl: string | null } | null = null;
 
         try {
-            if (userSockets.get(userId)!.size === 1 && !wasStillOnline) {
+            const socketCount = io.sockets.adapter.rooms.get(`user:${userId}`)?.size ?? 0;
+            if (socketCount === 1 && !wasStillOnline) {
                 await updateUserStatus(userId, 'online');
                 await emitStatusToFriends(io, userId, 'online');
                 console.log(`[Socket.io] User ${userId} está online`);
             }
 
             // Unirse a las salas de todas sus comunidades (para eventos en tiempo real)
-            const communityIds = await getCommunityIdsOfUser(userId);
+            const communityIds = await getCommunityIds(userId);
             communityIds.forEach(id => socket.join(`community:${id}`));
 
             me = await prisma.user.findUnique({
@@ -275,38 +255,22 @@ export const setupSockets = (io: Server) => {
             // Si esto tira (p. ej. la base reiniciando), sin este catch el
             // callback de 'connection' corta acá y NUNCA se registran los
             // socket.on(...) de abajo — incluido 'disconnect'. El socket
-            // queda conectado a nivel de transporte pero sin ningún listener,
-            // y la entrada en userSockets nunca se limpia (queda un "zombie"
-            // permanente). Loguear y seguir: la sesión queda degradada
-            // (sin salas de comunidad, sin username propio) hasta que el
-            // cliente reconecte solo.
+            // queda conectado a nivel de transporte pero sin ningún listener
+            // (un "zombie" permanente). Loguear y seguir: la sesión queda
+            // degradada (sin salas de comunidad, sin username propio) hasta
+            // que el cliente reconecte solo.
             console.error('[Socket.io] Error en setup de conexión:', error);
         }
 
-        // El cliente lo emite tras crear o unirse a una comunidad
-        on('join_community_room', async (communityId: string) => {
-            try {
-                const ctx = await getMemberContext(userId, communityId);
-                if (!ctx) return;
-                socket.join(`community:${communityId}`);
-            } catch (error) {
-                console.error('[Socket.io] Error en join_community_room:', error);
-            }
-        });
-
         on('join_channel', async (channelId: string) => {
-            try {
-                // Verificar que el usuario tiene acceso al canal
-                const hasAccess = await isUserMemberOfChannel(userId, channelId);
-                if (!hasAccess) {
-                    console.log(`[Socket.io] User ${userId} intentó unirse a canal no autorizado: ${channelId}`);
-                    return;
-                }
-                socket.join(channelId);
-                console.log(`[Socket.io] User ${userId} se unión al canal: ${channelId}`);
-            } catch (error) {
-                console.error('[Socket.io] Error en join_channel:', error);
+            // Verificar que el usuario tiene acceso al canal
+            const hasAccess = await isUserMemberOfChannel(userId, channelId);
+            if (!hasAccess) {
+                console.log(`[Socket.io] User ${userId} intentó unirse a canal no autorizado: ${channelId}`);
+                return;
             }
+            socket.join(channelId);
+            console.log(`[Socket.io] User ${userId} se unión al canal: ${channelId}`);
         });
 
         on('leave_channel', (channelId: string) => {
@@ -439,53 +403,45 @@ export const setupSockets = (io: Server) => {
 
         // Editar un mensaje propio
         on('edit_message', async (data: { messageId: string; content: string }) => {
-            try {
-                const { messageId, content } = data;
-                if (!messageId || !content || content.trim() === '') return;
+            const { messageId, content } = data;
+            if (!messageId || !content || content.trim() === '') return;
 
-                const message = await prisma.message.findUnique({ where: { id: messageId } });
-                if (!message || message.userId !== userId) return;
+            const message = await prisma.message.findUnique({ where: { id: messageId } });
+            if (!message || message.userId !== userId) return;
 
-                const updated = await prisma.message.update({
-                    where: { id: messageId },
-                    data: { content: content.trim(), isEdited: true },
-                    include: {
-                        user: {
-                            select: { id: true, username: true, avatarUrl: true, status: true }
-                        },
-                        attachments: true
-                    }
-                });
+            const updated = await prisma.message.update({
+                where: { id: messageId },
+                data: { content: content.trim(), isEdited: true },
+                include: {
+                    user: {
+                        select: { id: true, username: true, avatarUrl: true, status: true }
+                    },
+                    attachments: true
+                }
+            });
 
-                await emitToChannelMembers(io, message.channelId, 'message_updated', updated);
-            } catch (error) {
-                console.error('[Socket.io] Error editando mensaje:', error);
-            }
+            await emitToChannelMembers(io, message.channelId, 'message_updated', updated);
         });
 
         // Eliminar un mensaje (autor, o moderador con MANAGE_MESSAGES en la comunidad)
         on('delete_message', async (data: { messageId: string }) => {
-            try {
-                const { messageId } = data;
-                if (!messageId) return;
+            const { messageId } = data;
+            if (!messageId) return;
 
-                const message = await prisma.message.findUnique({ where: { id: messageId } });
-                if (!message) return;
+            const message = await prisma.message.findUnique({ where: { id: messageId } });
+            if (!message) return;
 
-                if (message.userId !== userId) {
-                    const communityId = await getCommunityIdOfChannel(message.channelId);
-                    if (!communityId) return; // En DMs solo el autor puede borrar
-                    const ctx = await getMemberContext(userId, communityId);
-                    if (!hasPermission(ctx, Permissions.MANAGE_MESSAGES)) return;
-                }
-
-                const keys = await collectAttachmentKeys({ messageId });
-                await prisma.message.delete({ where: { id: messageId } });
-                purgeAttachmentObjects(keys);
-                await emitToChannelMembers(io, message.channelId, 'message_deleted', { messageId, channelId: message.channelId });
-            } catch (error) {
-                console.error('[Socket.io] Error eliminando mensaje:', error);
+            if (message.userId !== userId) {
+                const communityId = await getCommunityIdOfChannel(message.channelId);
+                if (!communityId) return; // En DMs solo el autor puede borrar
+                const ctx = await getMemberContext(userId, communityId);
+                if (!hasPermission(ctx, Permissions.MANAGE_MESSAGES)) return;
             }
+
+            const keys = await collectAttachmentKeys({ messageId });
+            await prisma.message.delete({ where: { id: messageId } });
+            purgeAttachmentObjects(keys);
+            await emitToChannelMembers(io, message.channelId, 'message_deleted', { messageId, channelId: message.channelId });
         });
 
         // Indicador de "escribiendo..."
@@ -604,11 +560,7 @@ export const setupSockets = (io: Server) => {
         });
 
         on('leave_voice', async () => {
-            try {
-                await leaveVoice();
-            } catch (error) {
-                console.error('[Socket.io] Error en leave_voice:', error);
-            }
+            await leaveVoice();
         });
 
         // Relay de señalización WebRTC (ofertas, respuestas y candidatos ICE)
@@ -637,9 +589,15 @@ export const setupSockets = (io: Server) => {
             if (!channelId || typeof data?.shareId !== 'string') return;
             // Quality metadata is optional: an older client that only sends
             // `shareId` keeps working exactly as before (info stays undefined).
-            const info = typeof data?.presetId === 'string'
-                ? { presetId: data.presetId, audio: !!data.audio, codec: typeof data.codec === 'string' ? data.codec : '' }
-                : undefined;
+            // Validated here, once (trust boundary): any field out of shape
+            // drops the whole `info` instead of storing a partial value.
+            let info: { presetId: string; audio: boolean; codec: string } | undefined;
+            if (typeof data?.presetId === 'string' && data.presetId.length <= 16) {
+                const codec = typeof data.codec === 'string' ? data.codec : '';
+                if (codec.length <= 8) {
+                    info = { presetId: data.presetId, audio: !!data.audio, codec };
+                }
+            }
             setParticipantSharing(channelId, socket.id, true, data.shareId, info);
             emitVoiceStateUpdate(io, channelId);
         });
@@ -654,36 +612,29 @@ export const setupSockets = (io: Server) => {
         // El cliente pide el estado de voz de los canales de una comunidad
         on('get_voice_states', (data: { channelIds: string[] }, callback?: (states: any) => void) => {
             if (!Array.isArray(data?.channelIds)) return;
-            const states = getVoiceStates(data.channelIds);
-            if (typeof callback === 'function') {
-                callback(states);
-            } else {
-                socket.emit('voice_states', states);
-            }
+            callback?.(getVoiceStates(data.channelIds));
         });
 
         on('disconnect', async () => {
             console.log(`[Socket.io] Usuario Desconectado. Socket ID: ${socket.id} - User ID: ${userId}`);
 
-            // Tres fallas aisladas a propósito, no un único try/catch: este es
-            // el handler más frecuente de todos (corre en cada logout, cierre
-            // de app, corte de red), así que ningún error acá puede tirar el
-            // proceso — pero tampoco puede dejar la limpieza de userSockets
-            // acoplada a una llamada que puede fallar (leaveVoice), ni el aviso
-            // de "offline" silenciado por un error que no tiene nada que ver.
-
+            // Failure isolated on purpose, not folded into the `on()` wrapper's
+            // catch: this is the most frequent handler of all (runs on every
+            // logout, app close, network drop), so no error here can crash the
+            // process — but a leaveVoice failure also must not skip the
+            // presence check/offline announcement below (which it would if this
+            // were a single try/catch around the whole handler and the error
+            // just propagated).
             try {
                 await leaveVoice();
             } catch (error) {
                 console.error('[Socket.io] Error saliendo de voz en disconnect:', error);
             }
 
-            // Limpieza sincrónica, infalible: siempre corre, pase lo que pase arriba.
-            userSockets.get(userId)?.delete(socket.id);
-            const isLastSocket = userSockets.get(userId)?.size === 0;
-            if (isLastSocket) {
-                userSockets.delete(userId);
-            }
+            // By the time 'disconnect' fires, Socket.io has already removed
+            // this socket from every room it was in — so a room size of 0
+            // here means this was the user's last connected socket.
+            const isLastSocket = (io.sockets.adapter.rooms.get(`user:${userId}`)?.size ?? 0) === 0;
 
             if (isLastSocket) {
                 // Debounced: the DB write and the broadcast happen only if the

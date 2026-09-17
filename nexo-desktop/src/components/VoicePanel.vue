@@ -108,12 +108,9 @@ const onQualityConfirm = (options: ScreenShareOptions) => {
 const channelName = computed(() => {
   const channelId = voiceStore.connectedChannelId;
   if (!channelId) return '';
-  for (const community of communityStore.communities) {
-    for (const category of community.categories) {
-      const channel = category.channels.find(ch => ch.id === channelId);
-      if (channel) return `${channel.name} / ${community.name}`;
-    }
-  }
-  return '';
+  const match = communityStore.communities
+    .flatMap(community => community.categories.flatMap(c => c.channels).map(channel => ({ channel, community })))
+    .find(m => m.channel.id === channelId);
+  return match ? `${match.channel.name} / ${match.community.name}` : '';
 });
 </script>

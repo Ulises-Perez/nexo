@@ -77,7 +77,7 @@ export const SCREEN_SHARE_PRESETS: readonly ScreenSharePreset[] = [
     },
 ] as const;
 
-export const DEFAULT_PRESET_ID: ScreenSharePresetId = '1080p60';
+const DEFAULT_PRESET_ID: ScreenSharePresetId = '1080p60';
 
 export function getPreset(id: ScreenSharePresetId): ScreenSharePreset {
     const preset = SCREEN_SHARE_PRESETS.find((p) => p.id === id);
@@ -102,19 +102,8 @@ export const DEFAULT_SCREEN_SHARE_OPTIONS: ScreenShareOptions = {
     codec: 'auto',
 };
 
-const OPTIMIZE_FOR_VALUES: readonly OptimizeFor[] = ['motion', 'detail'];
-const SCREEN_CODEC_VALUES: readonly ScreenCodec[] = ['auto', 'vp9', 'h264', 'av1'];
-
-export function isScreenSharePresetId(id: unknown): id is ScreenSharePresetId {
+function isScreenSharePresetId(id: unknown): id is ScreenSharePresetId {
     return typeof id === 'string' && SCREEN_SHARE_PRESETS.some((p) => p.id === id);
-}
-
-function isOptimizeFor(value: unknown): value is OptimizeFor {
-    return typeof value === 'string' && (OPTIMIZE_FOR_VALUES as readonly string[]).includes(value);
-}
-
-function isScreenCodec(value: unknown): value is ScreenCodec {
-    return typeof value === 'string' && (SCREEN_CODEC_VALUES as readonly string[]).includes(value);
 }
 
 // Pure, field-wise sanitizer: any unknown/missing/malformed field falls back
@@ -125,14 +114,18 @@ function isScreenCodec(value: unknown): value is ScreenCodec {
 // guarantees callers never pass it one.
 export function sanitizeScreenShareOptions(raw: unknown): ScreenShareOptions {
     const candidate = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+    const optimizeFor = candidate.optimizeFor as OptimizeFor;
+    const codec = candidate.codec as ScreenCodec;
     return {
         presetId: isScreenSharePresetId(candidate.presetId)
             ? candidate.presetId
             : DEFAULT_SCREEN_SHARE_OPTIONS.presetId,
-        optimizeFor: isOptimizeFor(candidate.optimizeFor)
-            ? candidate.optimizeFor
+        optimizeFor: (['motion', 'detail'] as const).includes(optimizeFor)
+            ? optimizeFor
             : DEFAULT_SCREEN_SHARE_OPTIONS.optimizeFor,
-        codec: isScreenCodec(candidate.codec) ? candidate.codec : DEFAULT_SCREEN_SHARE_OPTIONS.codec,
+        codec: (['auto', 'vp9', 'h264', 'av1'] as const).includes(codec)
+            ? codec
+            : DEFAULT_SCREEN_SHARE_OPTIONS.codec,
     };
 }
 

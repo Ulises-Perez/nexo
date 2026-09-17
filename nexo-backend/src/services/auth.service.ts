@@ -1,7 +1,9 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { randomBytes } from 'crypto';
 import { prisma } from '../db/prisma';
 import { conflict, isPrismaError, unauthorized } from '../lib/errors';
+import { JWT_SECRET } from '../config/jwt';
 
 // Constant-time-ish decoy: hashed once at module load so a login attempt for
 // an unknown email still pays the same bcrypt.compare cost as a real one,
@@ -9,22 +11,9 @@ import { conflict, isPrismaError, unauthorized } from '../lib/errors';
 const DUMMY_HASH = bcrypt.hashSync('nexo-dummy-password', 10);
 
 export class AuthService {
-    private static readonly JWT_SECRET = process.env.JWT_SECRET;
-
-    private static getJwtSecret(): string {
-        if (!AuthService.JWT_SECRET) {
-            throw new Error('JWT_SECRET environment variable is not set');
-        }
-        return AuthService.JWT_SECRET;
-    }
-
+    // 3 random bytes -> 4 base64url chars, no padding.
     private static generateTag(): string {
-        const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-        let tag = '';
-        for (let i = 0; i < 4; i++) {
-            tag += chars.charAt(Math.floor(Math.random() * chars.length));
-        }
-        return tag;
+        return randomBytes(3).toString('base64url');
     }
 
     public static async register(data: { username: string; email: string; password: string; avatarUrl?: string }) {
@@ -76,7 +65,7 @@ export class AuthService {
 
         const token = jwt.sign(
             { userId: user.id },
-            this.getJwtSecret(),
+            JWT_SECRET,
             { expiresIn: '7d' }
         );
 

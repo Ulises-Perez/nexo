@@ -94,39 +94,14 @@ export function useMessageCache(deps: MessageCacheDeps) {
     // como fallido) el eco local cuando llega el ack o el evento new_message.
     const pendingSends = new Map<string, { channelId: string }>();
 
-    // Merges two message lists that are each already sorted ascending by
-    // createdAt (the server returns pages that way and the cache keeps that
-    // invariant) into one ascending list, deduplicating by id. When both lists
-    // carry the same id the entry from `b` wins. Linear: each createdAt is
-    // parsed exactly once instead of twice per comparison inside a sort.
+    // Merges two message lists into one ascending-by-createdAt list,
+    // deduplicating by id — when both lists carry the same id, the entry from
+    // `b` wins. A page is at most PAGE_SIZE (50) rows, so a plain
+    // filter+concat+sort is plenty cheap.
     const mergeById = (a: ChatMessage[], b: ChatMessage[]): ChatMessage[] => {
-        if (a.length === 0) return b.slice();
-        if (b.length === 0) return a.slice();
-
-        const idsInB = new Set<string>();
-        for (const m of b) idsInB.add(m.id);
-
-        const timesA = a.map(m => Date.parse(m.createdAt));
-        const timesB = b.map(m => Date.parse(m.createdAt));
-
-        const out: ChatMessage[] = [];
-        let i = 0;
-        let j = 0;
-        while (i < a.length || j < b.length) {
-            if (i < a.length && idsInB.has(a[i].id)) {
-                // Superseded by the copy in `b`; it is emitted from there.
-                i++;
-                continue;
-            }
-            if (j >= b.length || (i < a.length && timesA[i] <= timesB[j])) {
-                out.push(a[i]);
-                i++;
-            } else {
-                out.push(b[j]);
-                j++;
-            }
-        }
-        return out;
+        const idsInB = new Set(b.map(m => m.id));
+        return [...a.filter(m => !idsInB.has(m.id)), ...b]
+            .sort((x, y) => Date.parse(x.createdAt) - Date.parse(y.createdAt));
     };
 
     // Un eco optimista en vuelo tiene id sintético (`pending-<nonce>`) que
@@ -170,16 +145,6 @@ export function useMessageCache(deps: MessageCacheDeps) {
         !!activeChannelId.value && loadingChannels.value.has(activeChannelId.value)
     );
 
-    // Author profile patches (username/avatar from `user_updated`) are applied
-    // eagerly only to the ACTIVE channel's list. Every other cached list gets
-    // them lazily the next time it is served, so a profile change costs O(one
-    // list) instead of O(every cached message). `userPatchVersion` bumps on
-    // each patch; a channel whose recorded version is behind re-applies the
-    // latest patch of every user in one pass.
-    const pendingUserPatches = new Map<string, { username: string; avatarUrl: string | null }>();
-    let userPatchVersion = 0;
-    const channelPatchVersion = new Map<string, number>();
-
     const applyUserPatchToList = (list: ChatMessage[], userId: string, patch: { username: string; avatarUrl: string | null }) => {
         for (const m of list) {
             if (m.userId === userId && m.user) {
@@ -189,38 +154,15 @@ export function useMessageCache(deps: MessageCacheDeps) {
         }
     };
 
-    const applyPendingUserPatches = (channelId: string, list: ChatMessage[]) => {
-        if ((channelPatchVersion.get(channelId) ?? 0) === userPatchVersion) return;
-        if (pendingUserPatches.size > 0) {
-            for (const m of list) {
-                if (!m.user) continue;
-                const patch = pendingUserPatches.get(m.userId);
-                if (patch) {
-                    m.user.username = patch.username;
-                    m.user.avatarUrl = patch.avatarUrl;
-                }
-            }
-        }
-        channelPatchVersion.set(channelId, userPatchVersion);
-    };
-
-    // Called from the `user_updated` socket handler: registers the patch for
-    // every cached list and applies it eagerly to the active one.
+    // Called from the `user_updated` socket handler. The cache is capped at
+    // MAX_CACHED_CHANNELS (15), so patching every cached list eagerly is cheap
+    // — no need for lazy per-channel version bookkeeping.
     const applyUserUpdate = (userId: string, patch: { username: string; avatarUrl: string | null }) => {
-        pendingUserPatches.set(userId, patch);
-        userPatchVersion++;
-        const activeList = activeChannelId.value ? messageCache.value.get(activeChannelId.value) : undefined;
-        if (activeList) {
-            applyUserPatchToList(activeList, userId, patch);
-            channelPatchVersion.set(activeChannelId.value, userPatchVersion);
-        }
+        messageCache.value.forEach(list => applyUserPatchToList(list, userId, patch));
     };
 
     // Apply a freshly-fetched message list to the cache and the DM preview.
     const applyFetchedMessages = (channelId: string, data: ChatMessage[]) => {
-        // Freshly fetched rows already carry current author data, and any
-        // older rows merged in were patched when the channel was served.
-        channelPatchVersion.set(channelId, userPatchVersion);
         touchCacheEntry(channelId, data);
 
         // Update last message preview from fetched messages (active DM only)
@@ -247,7 +189,6 @@ export function useMessageCache(deps: MessageCacheDeps) {
 
         if (cached) {
             // Cache hit: keep the entry warm and revalidate detached.
-            applyPendingUserPatches(channelId, cached);
             touchCacheEntry(channelId, cached);
             void revalidateMessages(channelId);
             return;
@@ -369,17 +310,9 @@ export function useMessageCache(deps: MessageCacheDeps) {
         const cached = messageCache.value.get(message.channelId);
 
         if (cached) {
-            // One scan resolves both questions: is the real id already
-            // present (redelivery), and where is the optimistic echo.
             const pendingId = message.clientNonce ? `pending-${message.clientNonce}` : null;
-            let realIndex = -1;
-            let echoIndex = -1;
-            for (let k = 0; k < cached.length; k++) {
-                const id = cached[k].id;
-                if (id === message.id) realIndex = k;
-                else if (pendingId !== null && id === pendingId) echoIndex = k;
-                if (realIndex !== -1 && (pendingId === null || echoIndex !== -1)) break;
-            }
+            const realIndex = cached.findIndex(m => m.id === message.id);
+            const echoIndex = pendingId ? cached.findIndex(m => m.id === pendingId) : -1;
 
             if (echoIndex !== -1) {
                 // Own send confirmed: swap the optimistic echo for the real
@@ -411,24 +344,16 @@ export function useMessageCache(deps: MessageCacheDeps) {
         touchCacheEntry(data.channelId, next);
     };
 
-    // Used by the `community_updated` handler when the active channel just
-    // disappeared: drops only the message cache entry (matches the original
-    // behavior — hasMoreOlder/channelPatchVersion are intentionally left, this
-    // is a lighter cleanup than `purgeChannels`).
-    const deleteChannelCache = (channelId: string) => {
-        messageCache.value.delete(channelId);
-    };
-
-    // Used when a community is removed/left/deleted: drops full cache state for
-    // the given channel ids (or clears everything when the channel set is
-    // unknown) — permission hygiene so stale entries can't leak after access
-    // is revoked.
+    // Drops full cache state for the given channel ids (or clears everything
+    // when the channel set is unknown/null) — used both when a single channel
+    // disappears (`community_updated`) and when a community is removed/left/
+    // deleted (permission hygiene: stale entries can't leak after access is
+    // revoked).
     const purgeChannels = (channelIds: string[] | null) => {
         if (channelIds) {
             for (const id of channelIds) {
                 messageCache.value.delete(id);
                 hasMoreOlder.value.delete(id);
-                channelPatchVersion.delete(id);
             }
         } else {
             messageCache.value.clear();
@@ -448,9 +373,6 @@ export function useMessageCache(deps: MessageCacheDeps) {
         messageCache.value.clear();
         hasMoreOlder.value.clear();
         loadingChannels.value.clear();
-        pendingUserPatches.clear();
-        channelPatchVersion.clear();
-        userPatchVersion = 0;
 
         clearPersistedCache(MESSAGE_CACHE_KEY);
     };
@@ -472,9 +394,7 @@ export function useMessageCache(deps: MessageCacheDeps) {
         applyMessageUpdated,
         applyMessageDeleted,
         applyUserUpdate,
-        deleteChannelCache,
         purgeChannels,
-        schedulePersistMessages,
         persistNow,
         reset,
     };

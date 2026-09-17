@@ -1,22 +1,12 @@
 <template>
-  <BaseModal :show="show" width="480px" panel-class="bg-[#313338] rounded-xl flex flex-col" @close="close">
-    <template #header="{ titleId, close: closeModal }">
-      <header class="p-6 pb-2 relative">
-        <button
-          type="button"
-          @click="closeModal"
-          aria-label="Cerrar"
-          class="absolute top-4 right-4 w-8 h-8 flex items-center justify-center rounded-full bg-black/20 hover:bg-black/40 text-gray-300 transition-colors"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-            <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
-          </svg>
-        </button>
-        <h2 :id="titleId" class="text-xl font-bold text-gray-100">Compartir pantalla</h2>
-        <p class="text-gray-400 text-[13px] mt-1">Elegí la calidad antes de elegir qué compartir</p>
-      </header>
-    </template>
-
+  <BaseModal
+    :show="show"
+    width="480px"
+    panel-class="bg-[#313338] rounded-xl flex flex-col"
+    title="Compartir pantalla"
+    subtitle="Elegí la calidad antes de elegir qué compartir"
+    @close="emit('close')"
+  >
     <div class="px-6 flex flex-col max-h-[60vh] overflow-y-auto custom-scrollbar">
       <!-- Presets de calidad -->
       <div class="mb-4">
@@ -107,7 +97,7 @@
     <footer class="bg-[#2B2D31] px-6 py-4 mt-2 flex justify-between items-center rounded-b-xl border-t border-[#1E1F22]">
       <button
         type="button"
-        @click="close"
+        @click="emit('close')"
         class="text-gray-300 hover:text-white px-4 py-2 font-medium transition-colors"
       >
         Cancelar
@@ -179,8 +169,6 @@ onMounted(async () => {
   // 1080p60 preset numbers, per the hardware-probe contract.
   av1Supported.value = await detectAv1HardwareEncode(1920, 1080, 60, 6500);
 });
-
-const close = () => emit('close');
 
 const confirm = () => {
   emit('confirm', {

@@ -9,12 +9,14 @@ const routes: Array<RouteRecordRaw> = [
     {
         path: '/login',
         name: 'Login',
-        component: () => import('../views/Login.vue'),
+        component: () => import('../views/AuthView.vue'),
+        props: { mode: 'login' },
     },
     {
         path: '/register',
         name: 'Register',
-        component: () => import('../views/Register.vue'),
+        component: () => import('../views/AuthView.vue'),
+        props: { mode: 'register' },
     },
     {
         path: '/dashboard',
@@ -35,16 +37,16 @@ const router = createRouter({
     routes,
 });
 
-router.beforeEach(async (to, _from, next) => {
+router.beforeEach((to) => {
     const authStore = useAuthStore();
 
     if (to.meta.requiresAuth && !authStore.token) {
-        next({ name: 'Login' });
-    } else if ((to.name === 'Login' || to.name === 'Register') && authStore.token) {
-        next({ name: 'Dashboard' });
-    } else {
-        next();
+        return { name: 'Login' };
     }
+    if ((to.name === 'Login' || to.name === 'Register') && authStore.token) {
+        return { name: 'Dashboard' };
+    }
+    return true;
 });
 
 export default router;

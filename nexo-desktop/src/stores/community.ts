@@ -106,7 +106,6 @@ export const useCommunityStore = defineStore('community', () => {
     const communities = ref<Community[]>([]);
     const activeCommunityId = ref<string>('');
     const activeChannelId = ref<string>('');
-    const isLoading = ref(false);
     // Community to activate once the Dashboard has mounted and loaded the
     // list (set by the invite flow, which navigates to the Dashboard whose
     // onMounted resets the active community before fetching).
@@ -192,25 +191,6 @@ export const useCommunityStore = defineStore('community', () => {
             permissions = ALL_PERMISSIONS;
         }
         community.myPermissions = permissions;
-    };
-
-    // Locates the community that currently owns a channel/category. Some REST
-    // mutations (rename/delete) only take the channel/category id, not the
-    // community id, so callers need this to route the resulting local patch.
-    const findChannelCommunityId = (channelId: string): string | null => {
-        for (const community of communities.value) {
-            for (const category of community.categories) {
-                if (category.channels.some(ch => ch.id === channelId)) return community.id;
-            }
-        }
-        return null;
-    };
-
-    const findCategoryCommunityId = (categoryId: string): string | null => {
-        for (const community of communities.value) {
-            if (community.categories.some(cat => cat.id === categoryId)) return community.id;
-        }
-        return null;
     };
 
     // Runs `mutate` over the loaded member lists of a community (the active
@@ -382,7 +362,6 @@ export const useCommunityStore = defineStore('community', () => {
         const authStore = useAuthStore();
         if (!authStore.token) return;
 
-        isLoading.value = true;
         try {
             const response = await api.get('/communities');
             communities.value = (response.data as Community[]).map((c) => ({ ...c, myRoleIds: c.myRoleIds ?? [] }));
@@ -391,8 +370,6 @@ export const useCommunityStore = defineStore('community', () => {
             // La vista de Friends se muestra cuando no hay comunidad activa
         } catch (error) {
             console.error('Error fetching communities:', error);
-        } finally {
-            isLoading.value = false;
         }
     };
 
@@ -453,16 +430,12 @@ export const useCommunityStore = defineStore('community', () => {
         }
     };
 
+    // The store's own patch arrives via the `community_updated` socket event
+    // (broadcast to the community's room, which includes the actor's own
+    // sockets), not from this response.
     const updateCommunity = async (communityId: string, data: { name?: string; iconUrl?: string; description?: string }): Promise<boolean> => {
         try {
-            const response = await api.patch(`/communities/${communityId}`, data);
-            const updated = response.data;
-            if (!applyCommunityChange(communityId, {
-                type: 'community.updated',
-                community: { id: updated.id, name: updated.name, iconUrl: updated.iconUrl, description: updated.description },
-            })) {
-                await fetchCommunities();
-            }
+            await api.patch(`/communities/${communityId}`, data);
             return true;
         } catch (error) {
             console.error('Error updating community:', error);
@@ -485,14 +458,7 @@ export const useCommunityStore = defineStore('community', () => {
 
     const createChannel = async (communityId: string, categoryId: string, name: string, type: 'text' | 'voice'): Promise<boolean> => {
         try {
-            const response = await api.post(`/communities/${communityId}/channels`, { name, type, categoryId });
-            const channel = response.data;
-            if (!applyCommunityChange(communityId, {
-                type: 'channel.created',
-                channel: { id: channel.id, name: channel.name, type: channel.type, order: channel.order, categoryId: channel.categoryId },
-            })) {
-                await fetchCommunities();
-            }
+            await api.post(`/communities/${communityId}/channels`, { name, type, categoryId });
             return true;
         } catch (error) {
             console.error('Error creating channel:', error);
@@ -502,15 +468,7 @@ export const useCommunityStore = defineStore('community', () => {
 
     const renameChannel = async (channelId: string, name: string): Promise<boolean> => {
         try {
-            const response = await api.patch(`/channels/${channelId}`, { name });
-            const channel = response.data;
-            const communityId = findChannelCommunityId(channelId);
-            if (!communityId || !applyCommunityChange(communityId, {
-                type: 'channel.updated',
-                channel: { id: channel.id, name: channel.name, type: channel.type, order: channel.order, categoryId: channel.categoryId },
-            })) {
-                await fetchCommunities();
-            }
+            await api.patch(`/channels/${channelId}`, { name });
             return true;
         } catch (error) {
             console.error('Error renaming channel:', error);
@@ -519,12 +477,8 @@ export const useCommunityStore = defineStore('community', () => {
     };
 
     const deleteChannel = async (channelId: string): Promise<boolean> => {
-        const communityId = findChannelCommunityId(channelId);
         try {
             await api.delete(`/channels/${channelId}`);
-            if (!communityId || !applyCommunityChange(communityId, { type: 'channel.deleted', channelId })) {
-                await fetchCommunities();
-            }
             return true;
         } catch (error) {
             console.error('Error deleting channel:', error);
@@ -534,14 +488,7 @@ export const useCommunityStore = defineStore('community', () => {
 
     const createCategory = async (communityId: string, name: string): Promise<boolean> => {
         try {
-            const response = await api.post(`/communities/${communityId}/categories`, { name });
-            const category = response.data;
-            if (!applyCommunityChange(communityId, {
-                type: 'category.created',
-                category: { id: category.id, name: category.name, order: category.order },
-            })) {
-                await fetchCommunities();
-            }
+            await api.post(`/communities/${communityId}/categories`, { name });
             return true;
         } catch (error) {
             console.error('Error creating category:', error);
@@ -551,15 +498,7 @@ export const useCommunityStore = defineStore('community', () => {
 
     const renameCategory = async (categoryId: string, name: string): Promise<boolean> => {
         try {
-            const response = await api.patch(`/categories/${categoryId}`, { name });
-            const category = response.data;
-            const communityId = findCategoryCommunityId(categoryId);
-            if (!communityId || !applyCommunityChange(communityId, {
-                type: 'category.updated',
-                category: { id: category.id, name: category.name, order: category.order },
-            })) {
-                await fetchCommunities();
-            }
+            await api.patch(`/categories/${categoryId}`, { name });
             return true;
         } catch (error) {
             console.error('Error renaming category:', error);
@@ -568,12 +507,8 @@ export const useCommunityStore = defineStore('community', () => {
     };
 
     const deleteCategory = async (categoryId: string): Promise<boolean> => {
-        const communityId = findCategoryCommunityId(categoryId);
         try {
             await api.delete(`/categories/${categoryId}`);
-            if (!communityId || !applyCommunityChange(communityId, { type: 'category.deleted', categoryId })) {
-                await fetchCommunities();
-            }
             return true;
         } catch (error) {
             console.error('Error deleting category:', error);
@@ -583,17 +518,12 @@ export const useCommunityStore = defineStore('community', () => {
 
     // ===================== Roles =====================
 
+    // Returns the created role (id needed locally to select it in the roles
+    // UI right away) — the store's own patch still arrives via socket.
     const createRole = async (communityId: string, data: { name: string; color?: string | null; permissions?: number }): Promise<Role | null> => {
         try {
             const response = await api.post(`/communities/${communityId}/roles`, data);
-            const role = response.data;
-            if (!applyCommunityChange(communityId, {
-                type: 'role.created',
-                role: { id: role.id, name: role.name, color: role.color, permissions: role.permissions, position: role.position },
-            })) {
-                await fetchCommunities();
-            }
-            return role;
+            return response.data;
         } catch (error) {
             console.error('Error creating role:', error);
             return null;
@@ -602,14 +532,7 @@ export const useCommunityStore = defineStore('community', () => {
 
     const updateRole = async (communityId: string, roleId: string, data: { name?: string; color?: string | null; permissions?: number }): Promise<boolean> => {
         try {
-            const response = await api.patch(`/communities/${communityId}/roles/${roleId}`, data);
-            const role = response.data;
-            if (!applyCommunityChange(communityId, {
-                type: 'role.updated',
-                role: { id: role.id, name: role.name, color: role.color, permissions: role.permissions, position: role.position },
-            })) {
-                await fetchCommunities();
-            }
+            await api.patch(`/communities/${communityId}/roles/${roleId}`, data);
             return true;
         } catch (error) {
             console.error('Error updating role:', error);
@@ -620,9 +543,6 @@ export const useCommunityStore = defineStore('community', () => {
     const deleteRole = async (communityId: string, roleId: string): Promise<boolean> => {
         try {
             await api.delete(`/communities/${communityId}/roles/${roleId}`);
-            if (!applyCommunityChange(communityId, { type: 'role.deleted', roleId })) {
-                await fetchCommunities();
-            }
             return true;
         } catch (error) {
             console.error('Error deleting role:', error);
@@ -668,16 +588,6 @@ export const useCommunityStore = defineStore('community', () => {
     };
 
     // ===================== Miembros y moderación =====================
-
-    const fetchMembers = async (communityId: string): Promise<CommunityMember[]> => {
-        try {
-            const response = await api.get(`/communities/${communityId}/members`);
-            return response.data;
-        } catch (error) {
-            console.error('Error fetching members:', error);
-            return [];
-        }
-    };
 
     const setMemberRoles = async (communityId: string, userId: string, roleIds: string[]): Promise<boolean> => {
         try {
@@ -747,11 +657,15 @@ export const useCommunityStore = defineStore('community', () => {
         }
     };
 
-    // Como fetchMembers pero sin tragarse el error: un fallo transitorio al
-    // revalidar en segundo plano no debe pisar un cache bueno con [].
-    const fetchMembersOrThrow = async (communityId: string): Promise<CommunityMember[]> => {
+    // GET + cache.set + schedulePersist shared by loadActiveMembers/
+    // revalidateActiveMembers/getMembersCached. Lets the transitory-failure
+    // caller catch it without a stale cache being overwritten by [].
+    const fetchAndCache = async (communityId: string): Promise<CommunityMember[]> => {
         const response = await api.get(`/communities/${communityId}/members`);
-        return response.data;
+        const members = response.data;
+        membersCache.value.set(communityId, members);
+        schedulePersistMembers();
+        return members;
     };
 
     // Carga (o limpia) los miembros de la comunidad activa. Stale-while-
@@ -776,9 +690,7 @@ export const useCommunityStore = defineStore('community', () => {
         activeMembers.value = [];
         isActiveMembersLoading.value = true;
         try {
-            const members = await fetchMembersOrThrow(communityId);
-            membersCache.value.set(communityId, members);
-            schedulePersistMembers();
+            const members = await fetchAndCache(communityId);
             // Evitar sobrescribir si el usuario ya cambió de comunidad mientras cargaba
             if (activeMembersCommunityId.value === communityId) {
                 activeMembers.value = members;
@@ -794,9 +706,7 @@ export const useCommunityStore = defineStore('community', () => {
 
     const revalidateActiveMembers = async (communityId: string) => {
         try {
-            const members = await fetchMembersOrThrow(communityId);
-            membersCache.value.set(communityId, members);
-            schedulePersistMembers();
+            const members = await fetchAndCache(communityId);
             if (activeMembersCommunityId.value === communityId) {
                 activeMembers.value = members;
             }
@@ -805,10 +715,10 @@ export const useCommunityStore = defineStore('community', () => {
         }
     };
 
-    // Versión cache-aware de fetchMembers para un lookup puntual (p. ej. el
-    // modal de perfil buscando UN miembro) sin tocar el estado de "comunidad
-    // activa". Cache-hit: devuelve al instante y revalida en segundo plano;
-    // cache-miss: espera la red y de paso deja el cache tibio para la próxima.
+    // Versión cache-aware para un lookup puntual (p. ej. el modal de perfil
+    // buscando UN miembro) sin tocar el estado de "comunidad activa".
+    // Cache-hit: devuelve al instante y revalida en segundo plano; cache-miss:
+    // espera la red y de paso deja el cache tibio para la próxima.
     const getMembersCached = async (communityId: string): Promise<CommunityMember[]> => {
         const cached = membersCache.value.get(communityId);
         if (cached) {
@@ -816,10 +726,7 @@ export const useCommunityStore = defineStore('community', () => {
             return cached;
         }
         try {
-            const members = await fetchMembersOrThrow(communityId);
-            membersCache.value.set(communityId, members);
-            schedulePersistMembers();
-            return members;
+            return await fetchAndCache(communityId);
         } catch (error) {
             console.error('Error fetching members:', error);
             return [];
@@ -853,7 +760,6 @@ export const useCommunityStore = defineStore('community', () => {
         activeMembers.value = [];
         activeMembersCommunityId.value = '';
         isActiveMembersLoading.value = false;
-        isLoading.value = false;
         membersCache.value.clear();
         channelUnreads.value.clear();
         clearPersistedCache(COMMUNITY_MEMBERS_CACHE_KEY);
@@ -867,7 +773,6 @@ export const useCommunityStore = defineStore('community', () => {
         pendingCommunityId,
         activeCommunity,
         activeMembers,
-        isLoading,
         isActiveMembersLoading,
         can,
         channelUnreads,
@@ -900,7 +805,6 @@ export const useCommunityStore = defineStore('community', () => {
         createRole,
         updateRole,
         deleteRole,
-        fetchMembers,
         setMemberRoles,
         kickMember,
         banMember,

@@ -5,6 +5,7 @@
 import { prisma } from '../db/prisma';
 import { badRequest, conflict, forbidden, notFound, isPrismaError } from '../lib/errors';
 import { normalizePair, pairWhere } from '../lib/pairs';
+import { USER_SUMMARY_SELECT } from '../lib/selects';
 import {
     emitFriendRequestReceived,
     emitFriendRequestAccepted,
@@ -16,9 +17,7 @@ import {
     DMCreatedPayload
 } from '../sockets/io';
 
-const senderSelect = { id: true, username: true, tag: true, avatarUrl: true, status: true } as const;
 const receiverSelect = { id: true, username: true, tag: true, avatarUrl: true } as const;
-const friendSelect = { id: true, username: true, tag: true, avatarUrl: true, status: true } as const;
 
 /**
  * Send a friend request. Duplicate/already-friends checks stay as explicit
@@ -66,7 +65,7 @@ export async function sendRequest(senderId: string, receiverId: string) {
         friendRequest = await prisma.friendRequest.create({
             data: { senderId, receiverId, status: 'PENDING' },
             include: {
-                sender: { select: senderSelect },
+                sender: { select: USER_SUMMARY_SELECT },
                 receiver: { select: receiverSelect }
             }
         });
@@ -123,8 +122,8 @@ export async function acceptRequest(userId: string, requestId: string) {
                 where: { id: requestId },
                 data: { status: 'ACCEPTED' },
                 include: {
-                    sender: { select: friendSelect },
-                    receiver: { select: friendSelect }
+                    sender: { select: USER_SUMMARY_SELECT },
+                    receiver: { select: USER_SUMMARY_SELECT }
                 }
             });
 
@@ -195,8 +194,8 @@ export async function getFriends(userId: string) {
     const friendships = await prisma.friendship.findMany({
         where: { OR: [{ userAId: userId }, { userBId: userId }] },
         include: {
-            userA: { select: friendSelect },
-            userB: { select: friendSelect }
+            userA: { select: USER_SUMMARY_SELECT },
+            userB: { select: USER_SUMMARY_SELECT }
         },
         orderBy: { createdAt: 'desc' }
     });
@@ -271,7 +270,7 @@ export async function getOrCreateDM(userId: string, otherUserId: string) {
 
     const otherUser = await prisma.user.findUnique({
         where: { id: otherUserId },
-        select: friendSelect
+        select: USER_SUMMARY_SELECT
     });
 
     if (!otherUser) {
@@ -332,7 +331,7 @@ export async function getOrCreateDM(userId: string, otherUserId: string) {
     if (isNew) {
         const initiator = await prisma.user.findUnique({
             where: { id: userId },
-            select: friendSelect
+            select: USER_SUMMARY_SELECT
         });
         if (initiator) {
             const dmPayload: DMCreatedPayload = {
@@ -360,8 +359,8 @@ export async function getDMConversations(userId: string) {
             ]
         },
         include: {
-            userA: { select: friendSelect },
-            userB: { select: friendSelect },
+            userA: { select: USER_SUMMARY_SELECT },
+            userB: { select: USER_SUMMARY_SELECT },
             channel: {
                 include: {
                     messages: {

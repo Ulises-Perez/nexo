@@ -15,8 +15,10 @@ import {
 } from '../lib/screenShare/presets';
 import { applyScreenCodecPreferences } from '../lib/screenShare/codecs';
 import { createStatsSampler, type VideoStatsSnapshot } from '../lib/screenShare/stats';
+import { hydrateCache, persistCache } from '../composables/persistedCache';
 
 const OPTIONS_STORAGE_KEY = 'nexo:screenShare:options';
+const OPTIONS_STORAGE_VERSION = 1;
 
 type ScreenSignal =
     | { type: 'offer' | 'answer'; sdp: RTCSessionDescriptionInit; kind: 'screen'; shareId: string }
@@ -24,7 +26,7 @@ type ScreenSignal =
     | { type: 'screen-stop-watching'; kind: 'screen'; shareId: string }
     | { type: 'reject'; kind: 'screen'; shareId: string; reason: 'full'; max: number };
 
-export type WatchState = 'idle' | 'connecting' | 'playing' | 'failed' | 'full' | 'ended';
+type WatchState = 'idle' | 'connecting' | 'playing' | 'failed' | 'full' | 'ended';
 
 export const useScreenShareStore = defineStore('screenShare', () => {
     // ===================== Estado =====================
@@ -57,13 +59,8 @@ export const useScreenShareStore = defineStore('screenShare', () => {
     // in a later release) never throws — it falls back per-field instead of
     // discarding the whole stored value.
     const loadStoredOptions = (): ScreenShareOptions => {
-        try {
-            const raw = localStorage.getItem(OPTIONS_STORAGE_KEY);
-            if (!raw) return DEFAULT_SCREEN_SHARE_OPTIONS;
-            return sanitizeScreenShareOptions(JSON.parse(raw));
-        } catch {
-            return DEFAULT_SCREEN_SHARE_OPTIONS;
-        }
+        const stored = hydrateCache<unknown>(OPTIONS_STORAGE_KEY, OPTIONS_STORAGE_VERSION);
+        return stored == null ? DEFAULT_SCREEN_SHARE_OPTIONS : sanitizeScreenShareOptions(stored);
     };
     const lastOptions = ref<ScreenShareOptions>(loadStoredOptions());
 
@@ -79,11 +76,7 @@ export const useScreenShareStore = defineStore('screenShare', () => {
         if (accountValue == null) return; // no account preference yet — keep localStorage/default
         const sanitized = sanitizeScreenShareOptions(accountValue);
         lastOptions.value = sanitized;
-        try {
-            localStorage.setItem(OPTIONS_STORAGE_KEY, JSON.stringify(sanitized));
-        } catch {
-            // Persistence is best-effort (private browsing, quota, etc.).
-        }
+        persistCache(OPTIONS_STORAGE_KEY, OPTIONS_STORAGE_VERSION, sanitized);
     };
 
     // Only ever assigns `lastOptions` (read by the quality modal/preview on
@@ -91,11 +84,14 @@ export const useScreenShareStore = defineStore('screenShare', () => {
     // `startSharing` and left alone for the rest of that share's lifetime.
     watch(() => authStore.user?.screenSharePrefs, hydrateFromAccount, { immediate: true });
 
-    const optionsEqual = (a: ScreenShareOptions, b: unknown): boolean => {
-        if (!b || typeof b !== 'object') return false;
-        const other = b as Record<string, unknown>;
-        return a.presetId === other.presetId && a.optimizeFor === other.optimizeFor && a.codec === other.codec;
-    };
+    // Both sides go through the same sanitizer, whose returned object literal
+    // always has the same key order, so a JSON.stringify comparison is safe.
+    // The falsy/non-object guard is kept explicit: sanitizing `undefined`
+    // would silently produce the default options and could compare equal to
+    // an `a` that's also all-defaults, which would wrongly skip the very
+    // first write-through for a user whose choice happens to match defaults.
+    const optionsEqual = (a: ScreenShareOptions, b: unknown): boolean =>
+        !!b && typeof b === 'object' && JSON.stringify(sanitizeScreenShareOptions(b)) === JSON.stringify(a);
 
     // Best-effort, non-fatal: a failed write-through never blocks or delays
     // sharing — it just means cross-device sync didn't happen this time.
@@ -242,11 +238,7 @@ export const useScreenShareStore = defineStore('screenShare', () => {
             localShareId.value = crypto.randomUUID();
             currentShareOptions = options;
             lastOptions.value = options;
-            try {
-                localStorage.setItem(OPTIONS_STORAGE_KEY, JSON.stringify(options));
-            } catch {
-                // Persistence is best-effort (private browsing, quota, etc.).
-            }
+            persistCache(OPTIONS_STORAGE_KEY, OPTIONS_STORAGE_VERSION, options);
             writeThroughOptions(options);
 
             socket.emit('start_screen_share', {

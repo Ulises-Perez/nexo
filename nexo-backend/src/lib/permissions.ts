@@ -1,4 +1,5 @@
 import { prisma } from '../db/prisma';
+import { forbidden } from './errors';
 
 // Bitfield de permisos por comunidad
 export const Permissions = {
@@ -47,6 +48,31 @@ export function hasPermission(ctx: MemberContext | null, flag: number): boolean 
     if (!ctx) return false;
     if (ctx.isOwner) return true;
     return (ctx.permissions & flag) === flag;
+}
+
+// Fetches the actor's membership context, throwing when they're not a member
+// of the community. Every permission check below builds on this.
+export async function requireMember(userId: string, communityId: string): Promise<MemberContext> {
+    const ctx = await getMemberContext(userId, communityId);
+    if (!ctx) {
+        throw forbidden('You are not a member of this community');
+    }
+    return ctx;
+}
+
+// requireMember + a specific permission flag. `flag` is a Permissions key
+// name, reused verbatim in the error message (e.g. "Missing permission: BAN_MEMBERS"),
+// matching every existing call site's message format.
+export async function requirePermission(
+    userId: string,
+    communityId: string,
+    flag: keyof typeof Permissions
+): Promise<MemberContext> {
+    const ctx = await requireMember(userId, communityId);
+    if (!hasPermission(ctx, Permissions[flag])) {
+        throw forbidden(`Missing permission: ${flag}`);
+    }
+    return ctx;
 }
 
 // Highest role position held by a member (-1 when the member has no roles).

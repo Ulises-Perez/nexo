@@ -15,10 +15,8 @@
           <CommunityHeader
             :community="community"
             :currentUserId="currentUserId"
-            :isOpen="activeDropdownId === community.id"
-            @toggle="toggleDropdown(community.id)"
             @generate-invite="$emit('generate-invite', community.id)"
-            @leave="handleLeave"
+            @leave="(id, name) => $emit('leave', id, name)"
             @open-settings="$emit('open-settings', community.id)"
             @create-channel="$emit('create-channel', community.id, '')"
             @create-category="$emit('create-category', community.id)"
@@ -53,25 +51,15 @@ defineProps<{
   communities: Community[];
   activeCommunityId: string | null;
   activeChannelId: string | null;
-  activeDropdownId: string | null;
   currentUserId?: string;
 }>();
 
-const emit = defineEmits<{
+defineEmits<{
   (e: 'select-channel', channelId: string): void;
-  (e: 'toggle-dropdown', id: string): void;
   (e: 'generate-invite', communityId: string): void;
   (e: 'leave', communityId: string, communityName: string): void;
   (e: 'open-settings', communityId: string): void;
   (e: 'create-channel', communityId: string, categoryId: string): void;
   (e: 'create-category', communityId: string): void;
 }>();
-
-const toggleDropdown = (id: string) => {
-  emit('toggle-dropdown', id);
-};
-
-const handleLeave = (communityId: string, communityName: string) => {
-  emit('leave', communityId, communityName);
-};
 </script>

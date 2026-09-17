@@ -1,6 +1,14 @@
 <template>
-  <div v-if="show" class="fixed inset-0 bg-black/70 flex items-center justify-center z-[60]" @click="$emit('close')">
-    <div class="bg-[#313338] rounded-xl shadow-2xl w-[520px] max-h-[88vh] flex flex-col overflow-hidden animate-fade-in-up" @click.stop>
+  <BaseModal
+    :show="show"
+    width="520px"
+    panel-class="bg-[#313338] rounded-xl max-h-[88vh] flex flex-col"
+    @close="$emit('close')"
+  >
+    <template #header="{ titleId }">
+      <h2 :id="titleId" class="sr-only">Ajustes de usuario</h2>
+    </template>
+
       <!-- Header with live banner preview -->
       <header class="relative">
         <div class="h-24 w-full" :style="{ background: bannerStyle }">
@@ -54,7 +62,7 @@
           <div class="mb-4">
             <div class="flex items-center justify-between mb-2">
               <label class="block text-xs font-bold text-gray-400 uppercase tracking-wide">Sobre mí</label>
-              <span class="text-[11px]" :class="bioCount > BIO_MAX ? 'text-red-400' : 'text-gray-500'">{{ bioCount }}/{{ BIO_MAX }}</span>
+              <span class="text-[11px]" :class="form.bio.length > BIO_MAX ? 'text-red-400' : 'text-gray-500'">{{ form.bio.length }}/{{ BIO_MAX }}</span>
             </div>
             <textarea
               v-model="form.bio"
@@ -133,60 +141,30 @@
           <p v-if="bannerError" class="text-red-400 text-[12px] -mt-1.5 mb-3">{{ bannerError }}</p>
 
           <div class="grid grid-cols-2 gap-3">
-            <div>
-              <label class="block text-[11px] font-semibold text-gray-400 mb-1.5">Color de banner</label>
+            <div v-for="[key, label] in ([['bannerColor', 'Color de banner'], ['accentColor', 'Color de acento']] as const)" :key="key">
+              <label class="block text-[11px] font-semibold text-gray-400 mb-1.5">{{ label }}</label>
               <div class="flex items-center gap-2.5">
                 <input
                   type="color"
-                  v-model="bannerColorPicker"
+                  :value="form[key] || '#5865F2'"
+                  @input="form[key] = ($event.target as HTMLInputElement).value"
                   class="h-9 w-12 rounded cursor-pointer bg-transparent border border-white/[0.08] p-0"
                 />
                 <input
                   type="text"
-                  v-model="form.bannerColor"
+                  v-model="form[key]"
                   placeholder="#5865F2"
                   maxlength="7"
                   class="flex-1 min-w-0 bg-[#1E1F22] text-gray-200 text-[13px] rounded p-2 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                 />
                 <button
-                  v-if="form.bannerColor"
+                  v-if="form[key]"
                   type="button"
-                  @click="form.bannerColor = ''"
+                  @click="form[key] = ''"
                   class="text-gray-500 hover:text-gray-300"
                   title="Quitar color"
                 >
-                  <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-                    <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <label class="block text-[11px] font-semibold text-gray-400 mb-1.5">Color de acento</label>
-              <div class="flex items-center gap-2.5">
-                <input
-                  type="color"
-                  v-model="accentColorPicker"
-                  class="h-9 w-12 rounded cursor-pointer bg-transparent border border-white/[0.08] p-0"
-                />
-                <input
-                  type="text"
-                  v-model="form.accentColor"
-                  placeholder="#5865F2"
-                  maxlength="7"
-                  class="flex-1 min-w-0 bg-[#1E1F22] text-gray-200 text-[13px] rounded p-2 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                />
-                <button
-                  v-if="form.accentColor"
-                  type="button"
-                  @click="form.accentColor = ''"
-                  class="text-gray-500 hover:text-gray-300"
-                  title="Quitar color"
-                >
-                  <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-                    <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
-                  </svg>
+                  <IconClose class="h-4 w-4" />
                 </button>
               </div>
             </div>
@@ -243,9 +221,7 @@
                 class="flex-shrink-0 w-6 h-6 flex items-center justify-center rounded text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition-colors"
                 title="Quitar conexión"
               >
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-                  <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
-                </svg>
+                <IconClose class="h-4 w-4" />
               </button>
             </div>
           </div>
@@ -305,12 +281,11 @@
           {{ isLoading ? 'Guardando...' : 'Guardar' }}
         </button>
       </footer>
-    </div>
-  </div>
+  </BaseModal>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue';
+import { ref, watch } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { useAuthStore } from '../stores/auth';
 import type { UserConnection } from '../stores/auth';
@@ -318,6 +293,8 @@ import { useChatStore } from '../stores/chat';
 import { useUserBanner } from '../composables/useUserBanner';
 import { PLATFORMS, platformLabel, platformIcon } from '../composables/usePlatformIcon';
 import UserAvatar from './UserAvatar.vue';
+import BaseModal from './ui/BaseModal.vue';
+import IconClose from './ui/IconClose.vue';
 import api from '../api/axios';
 
 const props = defineProps<{
@@ -381,25 +358,12 @@ const resetMicPermission = async () => {
   }
 };
 
-const bioCount = computed(() => form.value.bio.length);
-
 // Live banner preview using the shared resolution chain.
 const { bannerStyle } = useUserBanner(() => ({
   bannerUrl: form.value.bannerUrl,
   bannerColor: form.value.bannerColor,
   username: form.value.username || authStore.user?.username,
 }));
-
-// <input type="color"> requires a valid #RRGGBB value; bridge it with the text
-// field while letting the text field stay empty (= no color set).
-const bannerColorPicker = computed({
-  get: () => form.value.bannerColor || '#5865F2',
-  set: (v: string) => { form.value.bannerColor = v; },
-});
-const accentColorPicker = computed({
-  get: () => form.value.accentColor || '#5865F2',
-  set: (v: string) => { form.value.accentColor = v; },
-});
 
 watch(() => props.show, (newVal) => {
   if (newVal) {
@@ -520,19 +484,3 @@ const handleSubmit = async () => {
   }
 };
 </script>
-
-<style scoped>
-.custom-scrollbar::-webkit-scrollbar {
-  width: 6px;
-}
-.custom-scrollbar::-webkit-scrollbar-track {
-  background: transparent;
-}
-.custom-scrollbar::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.08);
-  border-radius: 4px;
-}
-.custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.15);
-}
-</style>

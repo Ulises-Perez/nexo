@@ -1,15 +1,26 @@
 import { reactive } from 'vue';
 import api from '../api/axios';
 import { hydrateCache, persistCache, clearPersistedCache, DM_PROFILE_CACHE_KEY } from './persistedCache';
+import type { UserConnection } from '../stores/auth';
 
-export interface DMProfileExtra {
-    createdAt: string | null;
+export interface DMProfileUser {
+    id: string;
+    username: string;
+    tag: string;
+    avatarUrl: string | null;
+    status: string;
+    createdAt: string;
     bio: string | null;
     bannerUrl: string | null;
     bannerColor: string | null;
     accentColor: string | null;
     pronouns: string | null;
     customStatus: string | null;
+    connections: UserConnection[];
+}
+
+export interface DMProfileExtra {
+    user: DMProfileUser;
     mutualFriends: Array<{ id: string; username: string; tag: string; avatarUrl: string | null; status: string }>;
     mutualCommunities: Array<{ id: string; name: string; iconUrl: string | null }>;
 }
@@ -48,54 +59,15 @@ const touch = (userId: string, value: DMProfileExtra) => {
 };
 
 // Perfil + ambos "en común" en 1 sola llamada — evita 2 round-trips de red
-// extra (cada uno paga el mismo costo fijo de latencia). Devuelve `null` si el
-// endpoint no está disponible (backend viejo aún sin este deploy) para que el
-// caller haga fallback, en vez de propagar cualquier error.
-const tryFetchCombined = async (userId: string): Promise<DMProfileExtra | null> => {
-    try {
-        const { data } = await api.get(`/users/${userId}/profile-card`);
-        return {
-            createdAt: data.user.createdAt ?? null,
-            bio: data.user.bio ?? null,
-            bannerUrl: data.user.bannerUrl ?? null,
-            bannerColor: data.user.bannerColor ?? null,
-            accentColor: data.user.accentColor ?? null,
-            pronouns: data.user.pronouns ?? null,
-            customStatus: data.user.customStatus ?? null,
-            mutualFriends: data.mutualFriends ?? [],
-            mutualCommunities: data.mutualCommunities ?? [],
-        };
-    } catch {
-        return null;
-    }
-};
-
+// extra (cada uno paga el mismo costo fijo de latencia).
 const doFetchExtra = async (userId: string): Promise<void> => {
     loading.add(userId);
     try {
-        const combined = await tryFetchCombined(userId);
-        if (combined) {
-            touch(userId, combined);
-            persist();
-            return;
-        }
-
-        // Fallback: backend sin el endpoint combinado desplegado todavía.
-        const [userRes, friendsRes, communitiesRes] = await Promise.all([
-            api.get(`/users/${userId}`),
-            api.get(`/users/${userId}/mutual-friends`),
-            api.get(`/users/${userId}/mutual-communities`),
-        ]);
+        const { data } = await api.get(`/users/${userId}/profile-card`);
         touch(userId, {
-            createdAt: userRes.data.createdAt ?? null,
-            bio: userRes.data.bio ?? null,
-            bannerUrl: userRes.data.bannerUrl ?? null,
-            bannerColor: userRes.data.bannerColor ?? null,
-            accentColor: userRes.data.accentColor ?? null,
-            pronouns: userRes.data.pronouns ?? null,
-            customStatus: userRes.data.customStatus ?? null,
-            mutualFriends: friendsRes.data ?? [],
-            mutualCommunities: communitiesRes.data ?? [],
+            user: data.user,
+            mutualFriends: data.mutualFriends ?? [],
+            mutualCommunities: data.mutualCommunities ?? [],
         });
         persist();
     } catch (error) {

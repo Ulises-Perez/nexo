@@ -3,7 +3,7 @@
     :show="profileStore.isOpen"
     width="780px"
     panel-class="max-w-[94vw] min-h-[520px] max-h-[88vh] bg-[#1e1f23] rounded-[20px] border border-white/[0.06] shadow-2xl shadow-black/80 flex relative"
-    backdrop-class="bg-black/50 z-[60]"
+    backdrop-class="backdrop:bg-black/50"
     @close="profileStore.close()"
   >
     <template #header="{ titleId }">
@@ -15,45 +15,14 @@
       @click="profileStore.close()"
       class="absolute top-3.5 right-3.5 z-30 w-8 h-8 flex items-center justify-center rounded-full bg-black/30 hover:bg-black/50 text-white transition-colors shadow-lg"
     >
-      <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-        <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
-      </svg>
+      <IconClose class="h-4 w-4" />
     </button>
 
-    <!-- Loading: skeleton shaped like the real two-column layout, so the modal
-         doesn't jump in size once data arrives. -->
-      <div v-if="isLoading" class="flex w-full animate-pulse">
-        <div class="w-[340px] flex-shrink-0 flex flex-col border-r border-white/[0.06]">
-          <div class="h-28 bg-white/[0.04]"></div>
-          <div class="px-5 -mt-11 relative z-10">
-            <div class="rounded-full p-[5px] bg-[#1e1f23] w-fit">
-              <div class="w-16 h-16 rounded-full bg-white/[0.08]"></div>
-            </div>
-          </div>
-          <div class="px-5 mt-3 flex flex-col gap-2">
-            <div class="h-5 w-32 rounded bg-white/[0.06]"></div>
-            <div class="h-3 w-24 rounded bg-white/[0.04]"></div>
-            <div class="flex items-center gap-2 mt-3.5">
-              <div class="flex-1 h-9 rounded-lg bg-white/[0.05]"></div>
-              <div class="w-9 h-9 rounded-lg bg-white/[0.05]"></div>
-              <div class="w-9 h-9 rounded-lg bg-white/[0.05]"></div>
-            </div>
-          </div>
-          <div class="mx-4 mt-4 h-32 rounded-2xl bg-white/[0.03]"></div>
-        </div>
-        <div class="flex-1 flex flex-col min-w-0">
-          <div class="flex items-center gap-2 px-4 pt-4 pb-2 border-b border-white/[0.06]">
-            <div class="h-7 w-20 rounded-lg bg-white/[0.05]"></div>
-            <div class="h-7 w-28 rounded-lg bg-white/[0.03]"></div>
-            <div class="h-7 w-32 rounded-lg bg-white/[0.03]"></div>
-          </div>
-          <div class="flex-1 p-4 flex flex-col gap-3">
-            <div class="h-20 rounded-2xl bg-white/[0.03]"></div>
-            <div class="h-4 w-2/3 rounded bg-white/[0.04]"></div>
-            <div class="h-4 w-1/2 rounded bg-white/[0.04]"></div>
-          </div>
-        </div>
-      </div>
+    <!-- Loading: panel already has min-h-[520px], so a centered spinner
+         doesn't cause layout jump once data arrives. -->
+    <div v-if="isLoading" class="flex w-full items-center justify-center">
+      <div class="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
+    </div>
 
       <template v-else-if="user">
         <!-- ============ LEFT COLUMN (profile card) ============ -->
@@ -78,18 +47,12 @@
 
             <!-- Insignias -->
             <div class="flex items-center gap-1 bg-[#141518] border border-white/[0.06] rounded-xl px-2 py-1.5 mb-1">
-              <div v-if="member?.isOwner" class="relative group/badge">
-                <span class="w-6 h-6 flex items-center justify-center text-[14px] cursor-default">👑</span>
-                <span class="profile-tooltip">Dueño de la comunidad</span>
-              </div>
-              <div class="relative group/badge">
-                <span class="w-6 h-6 flex items-center justify-center cursor-default text-amber-400">
-                  <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" />
-                  </svg>
-                </span>
-                <span class="profile-tooltip">En Nexo desde el {{ formatDate(user.createdAt) }}</span>
-              </div>
+              <span v-if="member?.isOwner" class="w-6 h-6 flex items-center justify-center text-[14px] cursor-default" title="Dueño de la comunidad">👑</span>
+              <span class="w-6 h-6 flex items-center justify-center cursor-default text-amber-400" :title="`En Nexo desde el ${formatLongDate(user.createdAt)}`">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" />
+                </svg>
+              </span>
             </div>
           </div>
 
@@ -131,41 +94,30 @@
                 </button>
 
                 <!-- Botón de amistad -->
-                <div v-if="friendStatus !== 'loading'" class="relative group/badge">
-                  <button
-                    @click="handleFriendAction"
-                    class="w-9 h-9 flex items-center justify-center rounded-lg transition-all duration-200"
-                    :class="friendButtonClass"
-                  >
-                    <svg v-if="friendStatus === 'none'" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
-                    </svg>
-                    <svg v-else-if="friendStatus === 'pending_sent'" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    <svg v-else-if="friendStatus === 'pending_received'" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
-                    </svg>
-                    <template v-else-if="friendStatus === 'friends'">
-                      <svg class="h-4 w-4 group-hover/badge:hidden" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                      <svg class="h-4 w-4 hidden group-hover/badge:block" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M22 10.5h-6m-2.25-4.125a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zM4 19.235v-.11a6.375 6.375 0 0112.75 0v.109A12.318 12.318 0 0110.374 21c-2.331 0-4.512-.645-6.374-1.766z" />
-                      </svg>
-                    </template>
-                  </button>
-                  <span class="profile-tooltip profile-tooltip-below">{{ friendButtonTooltip }}</span>
-                </div>
-
-                <!-- Más (menú no-op) -->
                 <button
-                  class="w-9 h-9 flex items-center justify-center rounded-lg bg-white/[0.05] text-gray-400 hover:bg-white/[0.1] hover:text-white transition-colors"
-                  title="Más"
+                  v-if="friendStatus !== 'loading'"
+                  @click="handleFriendAction"
+                  class="relative group/badge w-9 h-9 flex items-center justify-center rounded-lg transition-all duration-200"
+                  :class="friendButtonClass"
+                  :title="friendButtonTooltip"
                 >
-                  <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-                    <path d="M6 10a2 2 0 11-4 0 2 2 0 014 0zM12 10a2 2 0 11-4 0 2 2 0 014 0zM16 12a2 2 0 100-4 2 2 0 000 4z" />
+                  <svg v-if="friendStatus === 'none'" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
                   </svg>
+                  <svg v-else-if="friendStatus === 'pending_sent'" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                  <svg v-else-if="friendStatus === 'pending_received'" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+                  </svg>
+                  <template v-else-if="friendStatus === 'friends'">
+                    <svg class="h-4 w-4 group-hover/badge:hidden" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <svg class="h-4 w-4 hidden group-hover/badge:block" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M22 10.5h-6m-2.25-4.125a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zM4 19.235v-.11a6.375 6.375 0 0112.75 0v.109A12.318 12.318 0 0110.374 21c-2.331 0-4.512-.645-6.374-1.766z" />
+                    </svg>
+                  </template>
                 </button>
               </template>
             </div>
@@ -183,7 +135,7 @@
             <!-- Miembro desde -->
             <div>
               <p class="text-[11px] font-bold text-gray-500 uppercase tracking-widest mb-1.5">Miembro desde</p>
-              <p class="text-[13px] text-gray-200">{{ formatDate(user.createdAt) }}</p>
+              <p class="text-[13px] text-gray-200">{{ formatLongDate(user.createdAt) }}</p>
             </div>
 
             <!-- Conexiones -->
@@ -234,9 +186,7 @@
                       class="w-4 h-4 flex items-center justify-center rounded text-gray-500 hover:text-white hover:bg-white/[0.1] transition-colors leading-none"
                       title="Quitar rol"
                     >
-                      <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" viewBox="0 0 20 20" fill="currentColor">
-                        <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
-                      </svg>
+                      <IconClose class="h-3 w-3" />
                     </button>
                   </span>
 
@@ -244,9 +194,9 @@
 
                   <button
                     v-if="canManageRoles"
-                    ref="addBtnRef"
-                    @click="toggleRolePicker"
-                    class="w-6 h-6 flex items-center justify-center rounded-md transition-colors"
+                    id="role-add-btn"
+                    popovertarget="role-picker-popover"
+                    class="role-add-btn w-6 h-6 flex items-center justify-center rounded-md transition-colors"
                     :class="showRolePicker ? 'bg-white/[0.12] text-white' : 'bg-white/[0.05] text-gray-400 hover:bg-white/[0.12] hover:text-white'"
                     title="Agregar rol"
                   >
@@ -255,12 +205,15 @@
                     </svg>
                   </button>
 
-                  <!-- Selector de roles (popover con buscador) -->
+                  <!-- Selector de roles (popover con buscador). Top-layer via
+                       the native popover API — light-dismiss and Escape are
+                       free, and it renders above the modal's own <dialog>. -->
                   <div
-                    v-if="showRolePicker && canManageRoles"
-                    ref="pickerRef"
-                    class="role-picker absolute left-0 top-[calc(100%+8px)] w-full bg-[#111214] border border-black/40 rounded-lg shadow-2xl shadow-black/60 z-30 overflow-hidden"
-                    @click.stop
+                    v-if="canManageRoles"
+                    id="role-picker-popover"
+                    popover="auto"
+                    class="role-picker w-72 max-w-[90vw] bg-[#111214] border border-black/40 rounded-lg shadow-2xl shadow-black/60 overflow-hidden"
+                    @toggle="onRolePickerToggle"
                   >
                     <div class="p-2 border-b border-white/[0.06]">
                       <input
@@ -398,39 +351,25 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue';
+import { ref, computed, watch, nextTick } from 'vue';
 import { useUserProfileStore } from '../stores/userProfile';
 import { useCommunityStore, Permissions } from '../stores/community';
 import { useFriendsStore } from '../stores/friends';
 import { useAuthStore } from '../stores/auth';
 import { useChatStore } from '../stores/chat';
 import { useUserSettingsStore } from '../stores/userSettings';
-import { useUsersStore } from '../stores/users';
+import { loadDMProfileExtra, getDMProfileExtra, isDMProfileExtraLoading } from '../composables/dmProfileCache';
 import { useUserBanner } from '../composables/useUserBanner';
 import { useReadableAccent } from '../composables/useReadableAccent';
+import { formatLongDate } from '../composables/messageFormat';
 import { platformLabel, platformIcon } from '../composables/usePlatformIcon';
 import type { CommunityMember, Role } from '../stores/community';
-import type { UserConnection } from '../stores/auth';
+import type { DMProfileUser } from '../composables/dmProfileCache';
 import UserAvatar from './UserAvatar.vue';
 import BaseModal from './ui/BaseModal.vue';
+import IconClose from './ui/IconClose.vue';
 import { dialog } from '../composables/useDialog';
 import { toast } from '../composables/useToast';
-
-interface ProfileUser {
-  id: string;
-  username: string;
-  tag: string;
-  avatarUrl: string | null;
-  status: string;
-  createdAt: string;
-  bio?: string | null;
-  bannerUrl?: string | null;
-  bannerColor?: string | null;
-  accentColor?: string | null;
-  pronouns?: string | null;
-  customStatus?: string | null;
-  connections?: UserConnection[];
-}
 
 interface MutualFriend {
   id: string;
@@ -454,24 +393,27 @@ const friendsStore = useFriendsStore();
 const authStore = useAuthStore();
 const chatStore = useChatStore();
 const userSettingsStore = useUserSettingsStore();
-const usersStore = useUsersStore();
 
-const user = ref<ProfileUser | null>(null);
+// Profile + both "in common" lists come from the shared DM profile cache (one
+// request, stale-while-revalidate) — same source DMUserCard reads from.
+const profileExtra = computed(() => getDMProfileExtra(profileStore.userId));
+const isProfileLoading = computed(() => isDMProfileExtraLoading(profileStore.userId));
+const user = computed<DMProfileUser | null>(() => profileExtra.value?.user ?? null);
+const mutualFriends = computed<MutualFriend[]>(() => profileExtra.value?.mutualFriends ?? []);
+const mutualCommunities = computed<MutualCommunity[]>(() => profileExtra.value?.mutualCommunities ?? []);
+
 const member = ref<CommunityMember | null>(null);
-const isLoading = ref(false);
+const isFriendStatusLoading = ref(false);
 const isMemberLoading = ref(false);
-const isMutualsLoading = ref(false);
 const showRolePicker = ref(false);
 const roleSearch = ref('');
 const friendStatus = ref<FriendStatus>('loading');
 const friendRequestId = ref('');
 
-const mutualFriends = ref<MutualFriend[]>([]);
-const mutualCommunities = ref<MutualCommunity[]>([]);
+const isLoading = computed(() => isProfileLoading.value || isFriendStatusLoading.value);
+const isMutualsLoading = isProfileLoading;
 const activeTab = ref<TabKey>('activity');
 
-const addBtnRef = ref<HTMLElement | null>(null);
-const pickerRef = ref<HTMLElement | null>(null);
 const roleSearchRef = ref<HTMLInputElement | null>(null);
 
 const isSelf = computed(() => !!user.value && user.value.id === authStore.user?.id);
@@ -514,22 +456,16 @@ const filteredAvailableRoles = computed<Role[]>(() => {
   return availableRoles.value.filter(r => r.name.toLowerCase().includes(q));
 });
 
-const toggleRolePicker = () => {
-  showRolePicker.value = !showRolePicker.value;
+// Native popover toggle event — fires on open AND close (light-dismiss,
+// Escape, or the trigger button), so it replaces both the old manual open
+// state and the document mousedown listener.
+const onRolePickerToggle = (e: ToggleEvent) => {
+  showRolePicker.value = e.newState === 'open';
   if (showRolePicker.value) {
     roleSearch.value = '';
     nextTick(() => roleSearchRef.value?.focus());
   }
 };
-
-const handleClickOutside = (e: MouseEvent) => {
-  if (!showRolePicker.value) return;
-  const target = e.target as Node;
-  if (pickerRef.value?.contains(target) || addBtnRef.value?.contains(target)) return;
-  showRolePicker.value = false;
-};
-document.addEventListener('mousedown', handleClickOutside);
-onBeforeUnmount(() => document.removeEventListener('mousedown', handleClickOutside));
 
 // Banner resuelto vía composable compartido (imagen > color > degradado).
 const { bannerStyle } = useUserBanner(() => ({
@@ -586,64 +522,35 @@ watch(() => profileStore.isOpen, (open) => {
   if (!open) loadedUserId.value = '';
 });
 
-// Las tres llamadas (perfil+amistad, roles de comunidad, amigos/comunidades en
-// común) no dependen entre sí — solo necesitan el userId/communityId ya
-// conocidos de forma síncrona — así que se disparan todas en paralelo en vez
-// de esperarse en cadena. Solo la primera bloquea isLoading: roles y mutuals
-// se muestran cuando llegan, sin retrasar el resto del modal.
+// Perfil + amistad + roles de comunidad no dependen entre sí — solo
+// necesitan el userId/communityId ya conocidos de forma síncrona — así que se
+// disparan todas en paralelo en vez de esperarse en cadena. `user` y los
+// mutuals se derivan reactivamente del cache compartido (ver profileExtra
+// arriba); load() solo dispara el fetch y espera el estado de amistad.
 const load = async () => {
   const requestedId = profileStore.userId;
   const requestedCommunityId = profileStore.communityId;
-  const self = requestedId === authStore.user?.id;
 
-  isLoading.value = true;
   isMemberLoading.value = false;
-  isMutualsLoading.value = false;
-  user.value = null;
   member.value = null;
   friendStatus.value = 'loading';
   friendRequestId.value = '';
-  mutualFriends.value = [];
-  mutualCommunities.value = [];
 
   if (requestedCommunityId) {
     loadMember(requestedId, requestedCommunityId);
   }
-  // Self-profile: skip mutuals (always empty with yourself).
-  if (!self) {
-    loadMutuals(requestedId);
-  }
+  loadDMProfileExtra(requestedId);
 
+  isFriendStatusLoading.value = true;
   try {
-    const [userData, status] = await Promise.all([
-      usersStore.fetchProfile(requestedId),
-      friendsStore.getFriendStatus(requestedId),
-    ]);
+    const status = await friendsStore.getFriendStatus(requestedId);
     if (loadedUserId.value !== requestedId) return; // se reabrió para otro usuario mientras tanto
-    user.value = userData;
     friendStatus.value = status.status as FriendStatus;
     friendRequestId.value = status.requestId ?? '';
   } catch (error) {
     console.error('Error cargando perfil:', error);
   } finally {
-    if (loadedUserId.value === requestedId) isLoading.value = false;
-  }
-};
-
-const loadMutuals = async (requestedId: string) => {
-  isMutualsLoading.value = true;
-  try {
-    const [friendsData, communitiesData] = await Promise.all([
-      usersStore.fetchMutualFriends(requestedId),
-      usersStore.fetchMutualCommunities(requestedId),
-    ]);
-    if (loadedUserId.value !== requestedId) return;
-    mutualFriends.value = friendsData ?? [];
-    mutualCommunities.value = communitiesData ?? [];
-  } catch (error) {
-    console.error('Error cargando datos en común:', error);
-  } finally {
-    if (loadedUserId.value === requestedId) isMutualsLoading.value = false;
+    if (loadedUserId.value === requestedId) isFriendStatusLoading.value = false;
   }
 };
 
@@ -730,52 +637,32 @@ const removeRole = async (roleId: string) => {
   await setRoles(member.value.roles.filter(r => r.id !== roleId).map(r => r.id));
 };
 
-const formatDate = (dateStr: string): string => {
-  return new Date(dateStr).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' });
-};
 </script>
 
 <style scoped>
-.profile-tooltip {
-  position: absolute;
-  bottom: calc(100% + 6px);
-  left: 50%;
-  transform: translateX(-50%);
-  background: rgba(0, 0, 0, 0.92);
-  color: #e5e7eb;
-  font-size: 11px;
-  font-weight: 600;
-  padding: 4px 8px;
-  border-radius: 6px;
-  white-space: nowrap;
-  display: none;
-  z-index: 30;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-  pointer-events: none;
+/* Reset the UA popover box (it defaults to centered fixed positioning, which
+   is an acceptable fallback on its own) and give it a sane default size. */
+.role-picker {
+  margin: 0;
+  padding: 0;
+  border: none;
 }
 
-.profile-tooltip-below {
-  bottom: auto;
-  top: calc(100% + 6px);
-  left: 50%;
-  transform: translateX(-50%);
+/* Progressive enhancement: anchor the popover to the add-role button instead
+   of the default centered fallback, on engines that support CSS anchor
+   positioning (Chromium 125+ / WebView2). Safari/WKWebView doesn't support
+   this yet, so it keeps the centered fallback above. */
+.role-add-btn {
+  anchor-name: --role-add-btn;
 }
-
-.group\/badge:hover .profile-tooltip {
-  display: block;
-}
-
-.custom-scrollbar::-webkit-scrollbar {
-  width: 6px;
-}
-.custom-scrollbar::-webkit-scrollbar-track {
-  background: transparent;
-}
-.custom-scrollbar::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.08);
-  border-radius: 4px;
-}
-.custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.15);
+@supports (position-anchor: --role-add-btn) {
+  .role-picker {
+    position-anchor: --role-add-btn;
+    position: fixed;
+    inset: auto;
+    top: anchor(bottom);
+    left: anchor(left);
+    margin-top: 8px;
+  }
 }
 </style>

@@ -10,12 +10,12 @@ export function generateObjectKey(fileName: string): string {
   const year = now.getFullYear();
   const month = String(now.getMonth() + 1).padStart(2, '0');
   const random = crypto.randomUUID().replace(/-/g, '').substring(0, 12);
-  const ext = fileName.split('.').pop() || '';
   const safeName = fileName.replace(/[^a-zA-Z0-9.-]/g, '_');
   return `attachments/${year}/${month}/${random}-${safeName}`;
 }
 
-const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
+export const LOCAL_HOSTS = ['localhost', '127.0.0.1'];
+const LOCAL_ORIGIN = new RegExp(`^https?://(${LOCAL_HOSTS.map(h => h.replace(/\./g, '\\.')).join('|')})(:\\d+)?$`, 'i');
 
 export async function generatePresignedUrl(
   env: { ASSETS: R2Bucket; CDN_URL: string },

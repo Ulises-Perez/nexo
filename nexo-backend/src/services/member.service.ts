@@ -1,25 +1,23 @@
 import { prisma } from '../db/prisma';
 import {
-    Permissions,
-    getMemberContext,
-    hasPermission,
+    requireMember,
+    requirePermission,
     getHighestRolePosition,
     canManageMember,
+    MemberContext,
 } from '../lib/permissions';
 import { emitCommunityUpdated, emitMemberUnbanned, emitRemovedFromCommunity } from '../sockets/io';
 import { badRequest, conflict, forbidden, isPrismaError, notFound } from '../lib/errors';
+import { USER_SUMMARY_SELECT } from '../lib/selects';
 
 export async function getMembers(userId: string, communityId: string) {
-    const ctx = await getMemberContext(userId, communityId);
-    if (!ctx) {
-        throw forbidden('You are not a member of this community');
-    }
+    await requireMember(userId, communityId);
 
     const members = await prisma.communityMember.findMany({
         where: { communityId },
         include: {
             user: {
-                select: { id: true, username: true, tag: true, avatarUrl: true, status: true },
+                select: USER_SUMMARY_SELECT,
             },
             roles: {
                 include: {
@@ -45,40 +43,50 @@ export async function getMembers(userId: string, communityId: string) {
     }));
 }
 
-// DELETE /api/communities/:id/members/:userId — kick a member
-export async function kickMember(userId: string, communityId: string, targetUserId: string) {
-    const ctx = await getMemberContext(userId, communityId);
-    if (!hasPermission(ctx, Permissions.KICK_MEMBERS)) {
-        throw forbidden('Missing permission: KICK_MEMBERS');
-    }
-
+// Shared kick/ban preamble: community lookup, owner/self checks, target
+// member lookup and hierarchy check. Ban is the only caller that allows a
+// non-member target (banned pre-emptively; they have no roles, highest -1).
+async function assertCanModerate(
+    ctx: MemberContext,
+    communityId: string,
+    userId: string,
+    targetUserId: string,
+    action: 'kick' | 'ban',
+    allowMissingTarget: boolean
+) {
     const community = await prisma.community.findUnique({ where: { id: communityId } });
     if (!community) {
         throw notFound('Community not found');
     }
 
     if (targetUserId === community.ownerId) {
-        throw badRequest('Cannot kick the community owner');
+        throw badRequest(`Cannot ${action} the community owner`);
     }
     if (targetUserId === userId) {
-        throw badRequest('You cannot kick yourself');
+        throw badRequest(`You cannot ${action} yourself`);
     }
 
     const targetMember = await prisma.communityMember.findUnique({
         where: { userId_communityId: { userId: targetUserId, communityId } },
         select: { id: true },
     });
-    if (!targetMember) {
+    if (!targetMember && !allowMissingTarget) {
         throw notFound('Member not found');
     }
 
     const [actorHighest, targetHighest] = await Promise.all([
-        getHighestRolePosition(ctx!.memberId),
-        getHighestRolePosition(targetMember.id),
+        getHighestRolePosition(ctx.memberId),
+        targetMember ? getHighestRolePosition(targetMember.id) : Promise.resolve(-1),
     ]);
-    if (!canManageMember(ctx!, actorHighest, false, targetHighest)) {
-        throw forbidden('You can only kick members below your highest role');
+    if (!canManageMember(ctx, actorHighest, false, targetHighest)) {
+        throw forbidden(`You can only ${action} members below your highest role`);
     }
+}
+
+// DELETE /api/communities/:id/members/:userId — kick a member
+export async function kickMember(userId: string, communityId: string, targetUserId: string) {
+    const ctx = await requirePermission(userId, communityId, 'KICK_MEMBERS');
+    await assertCanModerate(ctx, communityId, userId, targetUserId, 'kick', false);
 
     await prisma.communityMember.delete({
         where: { userId_communityId: { userId: targetUserId, communityId } },
@@ -96,35 +104,8 @@ export async function banMember(
     targetUserId: string,
     reason: string | null
 ) {
-    const ctx = await getMemberContext(userId, communityId);
-    if (!hasPermission(ctx, Permissions.BAN_MEMBERS)) {
-        throw forbidden('Missing permission: BAN_MEMBERS');
-    }
-
-    const community = await prisma.community.findUnique({ where: { id: communityId } });
-    if (!community) {
-        throw notFound('Community not found');
-    }
-
-    if (targetUserId === community.ownerId) {
-        throw badRequest('Cannot ban the community owner');
-    }
-    if (targetUserId === userId) {
-        throw badRequest('You cannot ban yourself');
-    }
-
-    // A non-member can be banned pre-emptively; they have no roles (-1).
-    const targetMember = await prisma.communityMember.findUnique({
-        where: { userId_communityId: { userId: targetUserId, communityId } },
-        select: { id: true },
-    });
-    const [actorHighest, targetHighest] = await Promise.all([
-        getHighestRolePosition(ctx!.memberId),
-        targetMember ? getHighestRolePosition(targetMember.id) : Promise.resolve(-1),
-    ]);
-    if (!canManageMember(ctx!, actorHighest, false, targetHighest)) {
-        throw forbidden('You can only ban members below your highest role');
-    }
+    const ctx = await requirePermission(userId, communityId, 'BAN_MEMBERS');
+    await assertCanModerate(ctx, communityId, userId, targetUserId, 'ban', true);
 
     try {
         await prisma.$transaction(async (tx) => {
@@ -154,10 +135,7 @@ export async function banMember(
 }
 
 export async function getBans(userId: string, communityId: string) {
-    const ctx = await getMemberContext(userId, communityId);
-    if (!hasPermission(ctx, Permissions.BAN_MEMBERS)) {
-        throw forbidden('Missing permission: BAN_MEMBERS');
-    }
+    await requirePermission(userId, communityId, 'BAN_MEMBERS');
 
     return prisma.communityBan.findMany({
         where: { communityId },
@@ -170,10 +148,7 @@ export async function getBans(userId: string, communityId: string) {
 
 // DELETE /api/communities/:id/bans/:userId — remove a ban
 export async function unbanMember(userId: string, communityId: string, targetUserId: string) {
-    const ctx = await getMemberContext(userId, communityId);
-    if (!hasPermission(ctx, Permissions.BAN_MEMBERS)) {
-        throw forbidden('Missing permission: BAN_MEMBERS');
-    }
+    await requirePermission(userId, communityId, 'BAN_MEMBERS');
 
     const { count } = await prisma.communityBan.deleteMany({
         where: { communityId, userId: targetUserId },

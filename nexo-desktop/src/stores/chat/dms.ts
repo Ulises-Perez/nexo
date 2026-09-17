@@ -4,6 +4,7 @@ import { useAuthStore } from '../auth';
 import { useCommunityStore } from '../community';
 import api from '../../api/axios';
 import type { ChatMessage, DMConversation, DMFriend, LastMessage } from './types';
+import type { RichProfileFields } from './socketHandlers';
 
 export interface DMStateDeps {
     activeChannelId: Ref<string>;
@@ -21,12 +22,10 @@ export function useDMState(deps: DMStateDeps) {
     const activeDMUser = ref<DMFriend | null>(null);
 
     // Fuente de verdad de la lista de DMs (desacoplada del array de amigos):
-    // cada entrada referencia el canal y el otro participante.
+    // cada entrada referencia el canal y el otro participante. friendId/
+    // channelId lookups go through a `.find()` over this instead of a
+    // separate Map — the list is small (one entry per DM ever opened).
     const conversations = ref<DMConversation[]>([]);
-    // DM tracking: friendId -> channelId
-    const dmChannels = ref<Map<string, string>>(new Map());
-    // Reverse: channelId -> friendId
-    const channelToFriend = ref<Map<string, string>>(new Map());
     // Unread counts: friendId -> count
     const unreadCounts = ref<Map<string, number>>(new Map());
     // Last messages: friendId -> LastMessage
@@ -90,9 +89,6 @@ export function useDMState(deps: DMStateDeps) {
                 data.forEach((conv: any) => {
                     const friendId = conv.friend.id;
                     const channelId = conv.channelId;
-
-                    dmChannels.value.set(friendId, channelId);
-                    channelToFriend.value.set(channelId, friendId);
 
                     nextConversations.push({ channelId, friend: conv.friend });
 
@@ -165,10 +161,13 @@ export function useDMState(deps: DMStateDeps) {
         // Canal ya conocido (p. ej. un DM que ya está en el sidebar): activar
         // de inmediato sin esperar red. El POST igual se dispara en segundo
         // plano solo por su efecto de "des-ocultar" el DM en el backend si el
-        // usuario lo había cerrado antes — no bloquea la UI.
-        const knownChannelId = dmChannels.value.get(friend.id);
-        if (knownChannelId) {
-            activateDM(friend, knownChannelId);
+        // usuario lo había cerrado antes — no bloquea la UI. Una conversación
+        // oculta no está en `conversations` (hideConversation la filtra), así
+        // que reabrirla pasa por el POST esperado de abajo en vez de este
+        // camino rápido — aceptado.
+        const known = conversations.value.find(c => c.friend.id === friend.id);
+        if (known) {
+            activateDM(friend, known.channelId);
             api.post(`/friends/dm/${friend.id}`).catch(error => {
                 console.error('[OPENDM] Error re-sincronizando DM:', error.response?.status, error);
             });
@@ -178,10 +177,6 @@ export function useDMState(deps: DMStateDeps) {
         try {
             const response = await api.post(`/friends/dm/${friend.id}`);
             const data = response.data;
-
-            // The mapping is still valid knowledge even if the user moved on.
-            dmChannels.value.set(friend.id, data.channelId);
-            channelToFriend.value.set(data.channelId, friend.id);
 
             if (!conversations.value.some(c => c.channelId === data.channelId)) {
                 conversations.value.push({ channelId: data.channelId, friend });
@@ -250,7 +245,7 @@ export function useDMState(deps: DMStateDeps) {
             }
         } else {
             // Check if this message is from a DM channel we know
-            const friendId = channelToFriend.value.get(message.channelId);
+            const friendId = conversations.value.find(c => c.channelId === message.channelId)?.friend.id;
 
             // Only count messages authored by the other participant. The
             // sender also receives the event in their own user room (DM
@@ -273,7 +268,7 @@ export function useDMState(deps: DMStateDeps) {
             // mensajes de comunidad solo llegan al canal abierto). Si no está
             // en la lista, el backend acaba de remostrarlo (estaba oculto):
             // resincronizar para que reaparezca, incluso tras recargar cuando
-            // channelToFriend aún no tiene la entrada.
+            // `conversations` aún no tiene la entrada.
             const inList = conversations.value.some(c => c.channelId === message.channelId);
             if (!inList && !isResyncingConversations) {
                 isResyncingConversations = true;
@@ -299,14 +294,7 @@ export function useDMState(deps: DMStateDeps) {
     // `user_updated` socket handler: patch active DM + DM list entries.
     const applyUserUpdateToConversations = (
         u: { id: string; username: string; avatarUrl: string | null },
-        applyRichFields: (target: {
-            bio?: string | null;
-            bannerUrl?: string | null;
-            bannerColor?: string | null;
-            accentColor?: string | null;
-            pronouns?: string | null;
-            customStatus?: string | null;
-        }) => void
+        applyRichFields: (target: RichProfileFields) => void
     ) => {
         if (activeDMUser.value?.id === u.id) {
             activeDMUser.value.username = u.username;
@@ -325,9 +313,6 @@ export function useDMState(deps: DMStateDeps) {
 
     // `dm_created` socket handler.
     const addDMConversationIfMissing = (channelId: string, friend: DMFriend) => {
-        dmChannels.value.set(friend.id, channelId);
-        channelToFriend.value.set(channelId, friend.id);
-
         if (!conversations.value.some(c => c.channelId === channelId)) {
             conversations.value.push({ channelId, friend });
         }
@@ -339,8 +324,6 @@ export function useDMState(deps: DMStateDeps) {
         isResyncingConversations = false;
 
         conversations.value = [];
-        dmChannels.value.clear();
-        channelToFriend.value.clear();
         unreadCounts.value.clear();
         lastMessages.value.clear();
         activeDMUser.value = null;
@@ -349,8 +332,6 @@ export function useDMState(deps: DMStateDeps) {
     return {
         activeDMUser,
         conversations,
-        dmChannels,
-        channelToFriend,
         unreadCounts,
         lastMessages,
         typingUsers,

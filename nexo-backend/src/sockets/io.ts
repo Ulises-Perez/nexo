@@ -36,8 +36,7 @@ export const emitCommunityUpdated = (communityId: string, change?: CommunityChan
 };
 
 // Puts every socket of a user into the community room, server-side, right
-// after they create or join a community. Older clients also emit
-// `join_community_room` themselves; both paths are idempotent.
+// after they create or join a community.
 export const emitJoinCommunityRoom = (userId: string, communityId: string) => {
     io?.in(`user:${userId}`).socketsJoin(`community:${communityId}`);
 };

@@ -42,19 +42,27 @@ function whereForScope(scope: AttachmentScope) {
 }
 
 // Returns the object keys of every attachment inside the scope, deriving the
-// key from `url` when `objectKey` is null (legacy rows).
+// key from `url` when `objectKey` is null (legacy rows). Callers run this
+// before a Prisma delete that would cascade the Attachment rows away, so a
+// lookup failure here must not block the delete: log and return no keys
+// (the purge afterwards then simply has nothing to do).
 export async function collectAttachmentKeys(scope: AttachmentScope): Promise<string[]> {
-    const attachments = await prisma.attachment.findMany({
-        where: whereForScope(scope),
-        select: { objectKey: true, url: true },
-    });
+    try {
+        const attachments = await prisma.attachment.findMany({
+            where: whereForScope(scope),
+            select: { objectKey: true, url: true },
+        });
 
-    const keys: string[] = [];
-    for (const att of attachments) {
-        const key = att.objectKey ?? deriveKeyFromUrl(att.url);
-        if (key) keys.push(key);
+        const keys: string[] = [];
+        for (const att of attachments) {
+            const key = att.objectKey ?? deriveKeyFromUrl(att.url);
+            if (key) keys.push(key);
+        }
+        return keys;
+    } catch (error) {
+        console.error('[AttachmentCleanup] Error collecting attachment keys:', error);
+        return [];
     }
-    return keys;
 }
 
 // Fire-and-forget: batches keys to the upload worker's delete endpoint.

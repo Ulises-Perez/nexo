@@ -9,9 +9,9 @@
     <div class="px-4 -mt-11 relative z-10">
       <div class="inline-block rounded-full p-[5px] bg-[#1a1b1e]">
         <UserAvatar
-          :username="displayUsername"
-          :avatarUrl="displayAvatarUrl"
-          :status="displayStatus"
+          :username="displayUser.username"
+          :avatarUrl="displayUser.avatarUrl"
+          :status="displayUser.status"
           size="xl"
           :showStatus="true"
           statusBorderColor="#1a1b1e"
@@ -21,9 +21,9 @@
 
     <!-- Identidad -->
     <div class="px-4 mt-2.5">
-      <h4 class="text-[18px] font-bold truncate leading-tight" :style="nameStyle">{{ displayUsername }}</h4>
+      <h4 class="text-[18px] font-bold truncate leading-tight" :style="nameStyle">{{ displayUser.username }}</h4>
       <p class="text-[13px] text-gray-500 flex items-center">
-        <span class="min-w-0 truncate">{{ displayUsername }}<span class="text-gray-600">#{{ displayTag }}</span></span>
+        <span class="min-w-0 truncate">{{ displayUser.username }}<span class="text-gray-600">#{{ props.user.tag }}</span></span>
       </p>
       <p v-if="customStatus" class="text-[13px] text-gray-300 truncate mt-0.5">{{ customStatus }}</p>
       <p v-if="pronouns" class="text-[12px] text-gray-500 truncate mt-0.5">{{ pronouns }}</p>
@@ -33,8 +33,8 @@
 
     <!-- Estado -->
     <div class="px-4 flex items-center gap-2 text-[12px] text-gray-300">
-      <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" :class="displayStatus === 'online' ? 'bg-emerald-400' : 'bg-gray-500'"></span>
-      <span class="font-medium">{{ displayStatus === 'online' ? 'En línea' : 'Desconectado' }}</span>
+      <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" :class="displayUser.status === 'online' ? 'bg-emerald-400' : 'bg-gray-500'"></span>
+      <span class="font-medium">{{ displayUser.status === 'online' ? 'En línea' : 'Desconectado' }}</span>
     </div>
 
     <!-- Bio -->
@@ -58,78 +58,53 @@
 
     <div class="h-px bg-white/[0.06] mx-4 my-3.5"></div>
 
-    <!-- Servidores en común -->
-    <div class="px-2.5">
+    <!-- Servidores / amigos en común -->
+    <div v-for="section in mutualSections" :key="props.user.id + section.label" class="px-2.5">
       <div v-if="isLoadingExtra" class="h-8 mx-1.5 rounded-lg bg-white/[0.03] animate-pulse"></div>
-      <button
-        v-else
-        @click="mutualCommunities.length > 0 && (showCommunities = !showCommunities)"
-        :disabled="mutualCommunities.length === 0"
-        class="w-full flex items-center justify-between px-1.5 py-2 rounded-lg transition-colors disabled:cursor-default"
-        :class="mutualCommunities.length > 0 ? 'hover:bg-white/[0.04]' : ''"
-      >
-        <span class="text-[12px] font-semibold text-gray-300">
-          {{ mutualCommunities.length > 0 ? `Servidores en común — ${mutualCommunities.length}` : 'Sin servidores en común' }}
-        </span>
-        <svg
-          v-if="mutualCommunities.length > 0"
-          xmlns="http://www.w3.org/2000/svg"
-          class="h-4 w-4 text-gray-500 transition-transform"
-          :class="{ 'rotate-90': showCommunities }"
-          fill="none" viewBox="0 0 24 24" stroke="currentColor"
+      <details v-else class="mutual-section">
+        <summary
+          class="w-full flex items-center justify-between px-1.5 py-2 rounded-lg transition-colors list-none"
+          :class="section.list.length > 0 ? 'cursor-pointer hover:bg-white/[0.04]' : 'cursor-default'"
         >
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
-        </svg>
-      </button>
-      <div v-if="showCommunities && mutualCommunities.length > 0" class="pb-1 flex flex-col gap-1">
-        <div
-          v-for="c in mutualCommunities"
-          :key="c.id"
-          class="flex items-center gap-2.5 px-1.5 py-1.5 rounded-lg hover:bg-white/[0.04] transition-colors"
-        >
-          <div class="w-7 h-7 rounded-lg overflow-hidden flex-shrink-0 bg-[#141518] flex items-center justify-center">
-            <img v-if="c.iconUrl" :src="c.iconUrl" :alt="c.name" class="w-full h-full object-cover" />
-            <span v-else class="text-[12px] font-bold text-gray-400">{{ c.name.charAt(0).toUpperCase() }}</span>
-          </div>
-          <span class="text-[13px] text-gray-300 truncate">{{ c.name }}</span>
+          <span class="text-[12px] font-semibold text-gray-300">
+            {{ section.list.length > 0 ? `${section.label} — ${section.list.length}` : `Sin ${section.label.toLowerCase()}` }}
+          </span>
+          <svg
+            v-if="section.list.length > 0"
+            xmlns="http://www.w3.org/2000/svg"
+            class="h-4 w-4 text-gray-500 transition-transform"
+            fill="none" viewBox="0 0 24 24" stroke="currentColor"
+          >
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+          </svg>
+        </summary>
+        <div v-if="section.list.length > 0" class="pb-1 flex flex-col gap-1">
+          <template v-if="section.kind === 'communities'">
+            <div
+              v-for="c in (section.list as DMProfileExtra['mutualCommunities'])"
+              :key="c.id"
+              class="flex items-center gap-2.5 px-1.5 py-1.5 rounded-lg hover:bg-white/[0.04] transition-colors"
+            >
+              <div class="w-7 h-7 rounded-lg overflow-hidden flex-shrink-0 bg-[#141518] flex items-center justify-center">
+                <img v-if="c.iconUrl" :src="c.iconUrl" :alt="c.name" class="w-full h-full object-cover" />
+                <span v-else class="text-[12px] font-bold text-gray-400">{{ c.name.charAt(0).toUpperCase() }}</span>
+              </div>
+              <span class="text-[13px] text-gray-300 truncate">{{ c.name }}</span>
+            </div>
+          </template>
+          <template v-else>
+            <button
+              v-for="f in (section.list as DMProfileExtra['mutualFriends'])"
+              :key="f.id"
+              @click="profileStore.open(f.id)"
+              class="w-full flex items-center gap-2.5 px-1.5 py-1.5 rounded-lg hover:bg-white/[0.04] transition-colors text-left"
+            >
+              <UserAvatar :username="f.username" :avatarUrl="f.avatarUrl" :status="f.status" size="xs" :showStatus="true" />
+              <span class="text-[13px] text-gray-300 truncate">{{ f.username }}</span>
+            </button>
+          </template>
         </div>
-      </div>
-    </div>
-
-    <!-- Amigos en común -->
-    <div class="px-2.5">
-      <div v-if="isLoadingExtra" class="h-8 mx-1.5 rounded-lg bg-white/[0.03] animate-pulse"></div>
-      <button
-        v-else
-        @click="mutualFriends.length > 0 && (showFriends = !showFriends)"
-        :disabled="mutualFriends.length === 0"
-        class="w-full flex items-center justify-between px-1.5 py-2 rounded-lg transition-colors disabled:cursor-default"
-        :class="mutualFriends.length > 0 ? 'hover:bg-white/[0.04]' : ''"
-      >
-        <span class="text-[12px] font-semibold text-gray-300">
-          {{ mutualFriends.length > 0 ? `Amigos en común — ${mutualFriends.length}` : 'Sin amigos en común' }}
-        </span>
-        <svg
-          v-if="mutualFriends.length > 0"
-          xmlns="http://www.w3.org/2000/svg"
-          class="h-4 w-4 text-gray-500 transition-transform"
-          :class="{ 'rotate-90': showFriends }"
-          fill="none" viewBox="0 0 24 24" stroke="currentColor"
-        >
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
-        </svg>
-      </button>
-      <div v-if="showFriends && mutualFriends.length > 0" class="pb-1 flex flex-col gap-1">
-        <button
-          v-for="f in mutualFriends"
-          :key="f.id"
-          @click="profileStore.open(f.id)"
-          class="w-full flex items-center gap-2.5 px-1.5 py-1.5 rounded-lg hover:bg-white/[0.04] transition-colors text-left"
-        >
-          <UserAvatar :username="f.username" :avatarUrl="f.avatarUrl" :status="f.status" size="xs" :showStatus="true" />
-          <span class="text-[13px] text-gray-300 truncate">{{ f.username }}</span>
-        </button>
-      </div>
+      </details>
     </div>
 
     <div class="flex-1 min-h-3"></div>
@@ -150,13 +125,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, watch, onMounted, ref } from 'vue';
+import { computed, watch } from 'vue';
 import { useUserProfileStore } from '../stores/userProfile';
 import { useChatStore } from '../stores/chat';
 import type { DMFriend } from '../stores/chat';
 import { useUserBanner } from '../composables/useUserBanner';
 import { useReadableAccent } from '../composables/useReadableAccent';
 import { loadDMProfileExtra, getDMProfileExtra, isDMProfileExtraLoading } from '../composables/dmProfileCache';
+import type { DMProfileExtra } from '../composables/dmProfileCache';
+import { formatLongDate } from '../composables/messageFormat';
 import UserAvatar from './UserAvatar.vue';
 
 const props = defineProps<{
@@ -166,19 +143,13 @@ const props = defineProps<{
 const profileStore = useUserProfileStore();
 const chatStore = useChatStore();
 
-const showFriends = ref(false);
-const showCommunities = ref(false);
-
 // El DM activo del store recibe parches en vivo (user_updated). Si coincide con
 // este usuario, sus campos enriquecidos tienen prioridad para refrescar al vuelo.
 const liveUser = computed<DMFriend | null>(() =>
   chatStore.activeDMUser?.id === props.user.id ? chatStore.activeDMUser : null
 );
 
-const displayUsername = computed(() => liveUser.value?.username ?? props.user.username);
-const displayTag = computed(() => props.user.tag);
-const displayAvatarUrl = computed(() => liveUser.value?.avatarUrl ?? props.user.avatarUrl);
-const displayStatus = computed(() => liveUser.value?.status ?? props.user.status);
+const displayUser = computed<DMFriend>(() => liveUser.value ?? props.user);
 
 // bio/banner/pronouns/etc. no vienen en la lista de conversaciones — se piden
 // aparte (cacheados por usuario, ver dmProfileCache) y llegan más tarde.
@@ -186,13 +157,17 @@ const extra = computed(() => getDMProfileExtra(props.user.id));
 const isLoadingExtra = computed(() => isDMProfileExtraLoading(props.user.id));
 const mutualFriends = computed(() => extra.value?.mutualFriends ?? []);
 const mutualCommunities = computed(() => extra.value?.mutualCommunities ?? []);
+const mutualSections = computed(() => [
+  { label: 'Servidores en común', kind: 'communities' as const, list: mutualCommunities.value },
+  { label: 'Amigos en común', kind: 'friends' as const, list: mutualFriends.value },
+]);
 
 // Pick the SOURCE first (live store if it matches this user, else the cached
 // extra payload), THEN read the field — so a live `null` (user cleared the
 // field) correctly overrides a stale cached value instead of falling through.
 const richFields = computed(() => {
   if (liveUser.value) return liveUser.value;
-  if (extra.value) return extra.value;
+  if (extra.value) return extra.value.user;
   return null;
 });
 
@@ -205,8 +180,8 @@ const accentColor = computed(() => richFields.value?.accentColor ?? null);
 const { nameStyle } = useReadableAccent(accentColor);
 
 const memberSince = computed(() => {
-  if (!extra.value?.createdAt) return '—';
-  return new Date(extra.value.createdAt).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' });
+  if (!extra.value?.user.createdAt) return '—';
+  return formatLongDate(extra.value.user.createdAt);
 });
 
 // Banner resuelto vía composable compartido (imagen > color > degradado).
@@ -215,42 +190,23 @@ const memberSince = computed(() => {
 const { bannerStyle } = useUserBanner(() => ({
   bannerUrl: richFields.value?.bannerUrl ?? null,
   bannerColor: richFields.value?.bannerColor ?? null,
-  username: displayUsername.value,
+  username: displayUser.value.username,
 }));
 
 const openProfile = () => {
   profileStore.open(props.user.id);
 };
 
-onMounted(() => {
-  showFriends.value = false;
-  showCommunities.value = false;
-  loadDMProfileExtra(props.user.id);
-});
-
-// Recargar cuando cambia el usuario del DM
-watch(() => props.user.id, (id) => {
-  showFriends.value = false;
-  showCommunities.value = false;
-  loadDMProfileExtra(id);
-});
+// Carga inicial + recarga cuando cambia el usuario del DM.
+watch(() => props.user.id, (id) => loadDMProfileExtra(id), { immediate: true });
 </script>
 
 <style scoped>
-.custom-scrollbar::-webkit-scrollbar {
-  width: 4px;
+.mutual-section summary::-webkit-details-marker {
+  display: none;
 }
 
-.custom-scrollbar::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.custom-scrollbar::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.08);
-  border-radius: 4px;
-}
-
-.custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.15);
+.mutual-section[open] summary svg {
+  transform: rotate(90deg);
 }
 </style>

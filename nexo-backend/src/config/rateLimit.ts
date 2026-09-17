@@ -18,3 +18,14 @@ export const inviteLimiter = rateLimit({
     legacyHeaders: false,
     message: { error: 'Too many attempts, try again later', code: 'rate_limited' },
 });
+
+// Per-user attachment presign limit (keyed by user id, not IP, so shared
+// networks/NATs don't share a bucket).
+export const presignLimiter = rateLimit({
+    windowMs: 60_000,
+    limit: 20,
+    keyGenerator: (req) => req.user!.id,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: 'Rate limit exceeded. Try again in a minute.' },
+});

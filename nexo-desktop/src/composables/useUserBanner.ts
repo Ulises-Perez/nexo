@@ -1,4 +1,5 @@
-import { computed, unref, type MaybeRefOrGetter } from 'vue';
+import { computed, toValue, type MaybeRefOrGetter } from 'vue';
+import { hashString } from './messageFormat';
 
 // Deterministic gradient fallback palette (shared with the previous inline
 // implementations in UserProfileModal/DMUserCard).
@@ -11,33 +12,17 @@ const GRADIENTS = [
     'linear-gradient(120deg, #1e40af 0%, #0f766e 60%, #65a30d 100%)',
 ];
 
-// Deterministic hash → gradient index (same algorithm used across the app).
-const gradientFor = (name: string): string => {
-    let hash = 0;
-    for (let i = 0; i < name.length; i++) {
-        hash = name.charCodeAt(i) + ((hash << 5) - hash);
-    }
-    return GRADIENTS[Math.abs(hash) % GRADIENTS.length];
-};
-
 export interface BannerSource {
     bannerUrl?: string | null;
     bannerColor?: string | null;
     username?: string | null;
 }
 
-// Resolves the BASE layer (no image): solid color > deterministic gradient.
-const resolveBase = (source: BannerSource | null | undefined): string => {
-    const bannerColor = source?.bannerColor?.trim();
-    if (bannerColor) {
-        return bannerColor;
-    }
-    return gradientFor(source?.username ?? '');
-};
-
 const resolve = (source: BannerSource | null | undefined): string => {
     const bannerUrl = source?.bannerUrl?.trim();
-    const base = resolveBase(source);
+    const bannerColor = source?.bannerColor?.trim();
+    // Solid color > deterministic hashed gradient.
+    const base = bannerColor || GRADIENTS[Math.abs(hashString(source?.username ?? '')) % GRADIENTS.length];
 
     // Priority chain: uploaded image > solid color > deterministic gradient.
     // The image is layered ON TOP of the base color/gradient so a broken or
@@ -54,19 +39,10 @@ const resolve = (source: BannerSource | null | undefined): string => {
  * Resolves the CSS `background` value for a user banner following the priority
  * chain: bannerUrl image > bannerColor solid > deterministic hashed gradient.
  *
- * Accepts a ref, getter, or plain object so it can be used reactively in
- * components or imperatively (`resolveBannerStyle`).
+ * Accepts a ref, getter, or plain object so it can be used reactively.
  */
 export function useUserBanner(source: MaybeRefOrGetter<BannerSource | null | undefined>) {
-    const bannerStyle = computed(() => {
-        const value = typeof source === 'function' ? (source as () => BannerSource)() : unref(source);
-        return resolve(value);
-    });
+    const bannerStyle = computed(() => resolve(toValue(source)));
 
     return { bannerStyle };
-}
-
-// Imperative helper for non-reactive call sites.
-export function resolveBannerStyle(source: BannerSource | null | undefined): string {
-    return resolve(source);
 }

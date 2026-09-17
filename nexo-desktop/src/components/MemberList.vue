@@ -5,58 +5,40 @@
     </div>
 
     <template v-else>
-      <!-- En línea -->
-      <div v-if="onlineMembers.length > 0" class="mb-4">
-        <h4 class="text-[11px] font-bold text-gray-500 uppercase tracking-widest px-2 mb-2">
-          En línea — {{ onlineMembers.length }}
-        </h4>
-        <div
-          v-for="member in onlineMembers"
-          :key="member.id"
-          @click="profileStore.open(member.userId, communityId)"
-          class="flex items-center gap-2.5 px-2 py-1.5 rounded-lg hover:bg-white/[0.04] transition-colors cursor-pointer"
-        >
-          <UserAvatar
-            :username="member.user.username"
-            :avatarUrl="member.user.avatarUrl"
-            :status="member.user.status"
-            size="sm"
-            :showStatus="true"
-          />
-          <div class="min-w-0">
-            <p class="text-[13px] font-semibold truncate" :style="{ color: highestRoleColor(member) }">
-              {{ member.user.username }}
-              <span v-if="member.isOwner" class="text-[10px]" title="Dueño">👑</span>
-            </p>
+      <div
+        v-for="group in [
+          { title: 'En línea', list: onlineMembers, dim: false },
+          { title: 'Desconectados', list: offlineMembers, dim: true },
+        ]"
+        :key="group.title"
+        class="mb-4"
+      >
+        <template v-if="group.list.length > 0">
+          <h4 class="text-[11px] font-bold text-gray-500 uppercase tracking-widest px-2 mb-2">
+            {{ group.title }} — {{ group.list.length }}
+          </h4>
+          <div
+            v-for="member in group.list"
+            :key="member.id"
+            @click="profileStore.open(member.userId, communityId)"
+            class="flex items-center gap-2.5 px-2 py-1.5 rounded-lg hover:bg-white/[0.04] transition-colors cursor-pointer"
+            :class="{ 'opacity-40': group.dim }"
+          >
+            <UserAvatar
+              :username="member.user.username"
+              :avatarUrl="member.user.avatarUrl"
+              :status="member.user.status"
+              size="sm"
+              :showStatus="!group.dim"
+            />
+            <div class="min-w-0">
+              <p class="text-[13px] font-semibold truncate" :style="{ color: communityStore.getMemberRoleColor(member.userId) ?? '#dbdee1' }">
+                {{ member.user.username }}
+                <span v-if="member.isOwner" class="text-[10px]" title="Dueño">👑</span>
+              </p>
+            </div>
           </div>
-        </div>
-      </div>
-
-      <!-- Desconectados -->
-      <div v-if="offlineMembers.length > 0">
-        <h4 class="text-[11px] font-bold text-gray-500 uppercase tracking-widest px-2 mb-2">
-          Desconectados — {{ offlineMembers.length }}
-        </h4>
-        <div
-          v-for="member in offlineMembers"
-          :key="member.id"
-          @click="profileStore.open(member.userId, communityId)"
-          class="flex items-center gap-2.5 px-2 py-1.5 rounded-lg hover:bg-white/[0.04] transition-colors opacity-40 cursor-pointer"
-        >
-          <UserAvatar
-            :username="member.user.username"
-            :avatarUrl="member.user.avatarUrl"
-            :status="member.user.status"
-            size="sm"
-            :showStatus="false"
-          />
-          <div class="min-w-0">
-            <p class="text-[13px] font-semibold truncate" :style="{ color: highestRoleColor(member) }">
-              {{ member.user.username }}
-              <span v-if="member.isOwner" class="text-[10px]" title="Dueño">👑</span>
-            </p>
-          </div>
-        </div>
+        </template>
       </div>
     </template>
   </aside>
@@ -66,7 +48,6 @@
 import { computed } from 'vue';
 import { useCommunityStore } from '../stores/community';
 import { useUserProfileStore } from '../stores/userProfile';
-import type { CommunityMember } from '../stores/community';
 import UserAvatar from './UserAvatar.vue';
 
 defineProps<{
@@ -82,9 +63,4 @@ const isLoading = computed(() => communityStore.activeMembers.length === 0 && co
 
 const onlineMembers = computed(() => communityStore.activeMembers.filter(m => m.user.status === 'online'));
 const offlineMembers = computed(() => communityStore.activeMembers.filter(m => m.user.status !== 'online'));
-
-const highestRoleColor = (member: CommunityMember): string => {
-  const colored = member.roles.find(r => r.color);
-  return colored?.color || '#dbdee1';
-};
 </script>

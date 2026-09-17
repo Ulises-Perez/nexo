@@ -1,14 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
-
-const JWT_SECRET = process.env.JWT_SECRET;
-
-function getJwtSecret(): string {
-    if (!JWT_SECRET) {
-        throw new Error('JWT_SECRET environment variable is not set');
-    }
-    return JWT_SECRET;
-}
+import { JWT_SECRET } from '../config/jwt';
 
 export const requireAuth = (req: Request, res: Response, next: NextFunction): void => {
     const authHeader = req.headers.authorization;
@@ -21,7 +13,7 @@ export const requireAuth = (req: Request, res: Response, next: NextFunction): vo
     const token = authHeader.split(' ')[1];
 
     try {
-        const decoded = jwt.verify(token, getJwtSecret()) as { userId: string };
+        const decoded = jwt.verify(token, JWT_SECRET) as { userId: string };
 
         // Inyectamos el usuario en el request
         req.user = { id: decoded.userId };

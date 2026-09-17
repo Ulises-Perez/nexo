@@ -9,18 +9,13 @@ const api = axios.create({
     },
 });
 
-api.interceptors.request.use(
-    (config) => {
-        const authStore = useAuthStore();
-        if (authStore.token) {
-            config.headers.Authorization = `Bearer ${authStore.token}`;
-        }
-        return config;
-    },
-    (error) => {
-        return Promise.reject(error);
+api.interceptors.request.use((config) => {
+    const authStore = useAuthStore();
+    if (authStore.token) {
+        config.headers.Authorization = `Bearer ${authStore.token}`;
     }
-);
+    return config;
+});
 
 // Response interceptor: handle 401 (unauthorized) globally
 api.interceptors.response.use(
@@ -28,7 +23,7 @@ api.interceptors.response.use(
     (error) => {
         if (error.response?.status === 401) {
             const authStore = useAuthStore();
-            authStore.removeToken();
+            authStore.logout();
             router.push('/login');
         }
         return Promise.reject(error);

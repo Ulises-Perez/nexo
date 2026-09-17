@@ -1,5 +1,5 @@
 import { validateFile } from './validation';
-import { generateObjectKey, generatePresignedUrl } from './presign';
+import { generateObjectKey, generatePresignedUrl, LOCAL_HOSTS } from './presign';
 
 interface Env {
   ASSETS: R2Bucket;
@@ -7,8 +7,6 @@ interface Env {
   // Shared secret the backend sends as `Authorization: Bearer <secret>` on
   // presign requests. Set with `wrangler secret put UPLOAD_SECRET`.
   UPLOAD_SECRET: string;
-  // Optional comma-separated list of extra browser origins allowed to PUT.
-  ALLOWED_ORIGINS?: string;
 }
 
 const DEFAULT_ALLOWED_ORIGINS = [
@@ -20,22 +18,14 @@ const DEFAULT_ALLOWED_ORIGINS = [
 
 const MAX_USER_ID_LENGTH = 64;
 
-function allowedOrigins(env: Env): string[] {
-  const extra = (env.ALLOWED_ORIGINS ?? '')
-    .split(',')
-    .map(s => s.trim())
-    .filter(Boolean);
-  return [...DEFAULT_ALLOWED_ORIGINS, ...extra];
-}
-
 // Returns CORS headers only for allowlisted browser origins. Requests without
 // an Origin header (server-to-server) get no CORS headers at all.
-function corsHeadersFor(request: Request, env: Env): Headers {
+function corsHeadersFor(request: Request): Headers {
   const headers = new Headers();
   const origin = request.headers.get('Origin');
   if (!origin) return headers;
 
-  if (allowedOrigins(env).includes(origin)) {
+  if (DEFAULT_ALLOWED_ORIGINS.includes(origin)) {
     headers.set('Access-Control-Allow-Origin', origin);
     headers.set('Access-Control-Allow-Methods', 'GET, PUT, OPTIONS');
     headers.set('Access-Control-Allow-Headers', 'Content-Type');
@@ -44,10 +34,10 @@ function corsHeadersFor(request: Request, env: Env): Headers {
   return headers;
 }
 
-function isOriginAllowed(request: Request, env: Env): boolean {
+function isOriginAllowed(request: Request): boolean {
   const origin = request.headers.get('Origin');
   if (!origin) return true;
-  return allowedOrigins(env).includes(origin);
+  return DEFAULT_ALLOWED_ORIGINS.includes(origin);
 }
 
 function jsonResponse(body: unknown, status: number, cors: Headers): Response {
@@ -77,21 +67,31 @@ function isValidObjectKey(key: unknown): key is string {
   return typeof key === 'string' && key.startsWith('attachments/') && !key.includes('..');
 }
 
+// Validates the `Authorization: Bearer <UPLOAD_SECRET>` header shared by the
+// presign and delete handlers. Returns the 503/401 Response to send back, or
+// null when the request is authorized.
+function requireSecret(request: Request, env: Env, cors: Headers): Response | null {
+  if (!env.UPLOAD_SECRET) {
+    return jsonResponse({ error: 'Upload service not configured' }, 503, cors);
+  }
+
+  const authHeader = request.headers.get('Authorization') ?? '';
+  const [scheme, token] = authHeader.split(' ');
+  if (scheme !== 'Bearer' || !token || !secretsMatch(token, env.UPLOAD_SECRET)) {
+    return jsonResponse({ error: 'Unauthorized' }, 401, cors);
+  }
+
+  return null;
+}
+
 // POST /api/upload/delete — server-to-server only (the backend, after it
 // deletes the owning message/channel/category/community). No CORS headers:
 // browsers never call this endpoint directly.
 async function handleDeleteObjects(request: Request, env: Env): Promise<Response> {
   const noCors = new Headers();
 
-  if (!env.UPLOAD_SECRET) {
-    return jsonResponse({ error: 'Upload service not configured' }, 503, noCors);
-  }
-
-  const authHeader = request.headers.get('Authorization') ?? '';
-  const [scheme, token] = authHeader.split(' ');
-  if (scheme !== 'Bearer' || !token || !secretsMatch(token, env.UPLOAD_SECRET)) {
-    return jsonResponse({ error: 'Unauthorized' }, 401, noCors);
-  }
+  const denied = requireSecret(request, env, noCors);
+  if (denied) return denied;
 
   let body: { keys?: unknown };
   try {
@@ -147,17 +147,10 @@ async function purgeExpiredUploadMetadata(env: Env): Promise<number> {
 }
 
 async function handlePresign(request: Request, env: Env): Promise<Response> {
-  const cors = corsHeadersFor(request, env);
+  const cors = corsHeadersFor(request);
 
-  if (!env.UPLOAD_SECRET) {
-    return jsonResponse({ error: 'Upload service not configured' }, 503, cors);
-  }
-
-  const authHeader = request.headers.get('Authorization') ?? '';
-  const [scheme, token] = authHeader.split(' ');
-  if (scheme !== 'Bearer' || !token || !secretsMatch(token, env.UPLOAD_SECRET)) {
-    return jsonResponse({ error: 'Unauthorized' }, 401, cors);
-  }
+  const denied = requireSecret(request, env, cors);
+  if (denied) return denied;
 
   let body: { userId?: unknown; fileName?: unknown; fileSize?: unknown; mimeType?: unknown };
   try {
@@ -193,7 +186,7 @@ function isInlineMime(mimeType: string): boolean {
 }
 
 async function handleUpload(request: Request, env: Env): Promise<Response> {
-  const cors = corsHeadersFor(request, env);
+  const cors = corsHeadersFor(request);
   const url = new URL(request.url);
   const token = url.pathname.split('/').pop();
 
@@ -255,13 +248,11 @@ async function handleUpload(request: Request, env: Env): Promise<Response> {
   return jsonResponse({ success: true }, 200, cors);
 }
 
-const LOCAL_HOSTS = ['localhost', '127.0.0.1'];
-
 // Serves an object straight from R2 — only reachable in local dev, where
 // env.CDN_URL's public bucket domain can't see the locally-simulated R2
 // storage a local upload actually lands in (see generatePresignedUrl).
 async function handleCdnServe(request: Request, env: Env): Promise<Response> {
-  const cors = corsHeadersFor(request, env);
+  const cors = corsHeadersFor(request);
   const url = new URL(request.url);
 
   if (!LOCAL_HOSTS.includes(url.hostname)) {
@@ -290,10 +281,10 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === 'OPTIONS') {
-      if (!isOriginAllowed(request, env)) {
+      if (!isOriginAllowed(request)) {
         return new Response(null, { status: 403 });
       }
-      return new Response(null, { status: 204, headers: corsHeadersFor(request, env) });
+      return new Response(null, { status: 204, headers: corsHeadersFor(request) });
     }
 
     if (url.pathname === '/api/upload/presign' && request.method === 'POST') {
@@ -313,7 +304,7 @@ export default {
       return handleUpload(request, env);
     }
 
-    return new Response('Not Found', { status: 404, headers: corsHeadersFor(request, env) });
+    return new Response('Not Found', { status: 404, headers: corsHeadersFor(request) });
   },
 
   async scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {

@@ -62,22 +62,14 @@ export const useVoiceStore = defineStore('voice', () => {
         VOICE_USER_AUDIO_CACHE_KEY,
         1
     );
-    const sanitizedVolumes: Record<string, number> = {};
-    if (cachedUserAudio?.volumes) {
-        for (const [userId, vol] of Object.entries(cachedUserAudio.volumes)) {
-            if (typeof vol === 'number' && Number.isFinite(vol) && vol >= 0 && vol <= 100) {
-                sanitizedVolumes[userId] = vol;
-            }
-        }
-    }
-    const sanitizedMutes: Record<string, true> = {};
-    if (cachedUserAudio?.mutes) {
-        for (const userId of Object.keys(cachedUserAudio.mutes)) {
-            if (cachedUserAudio.mutes[userId]) sanitizedMutes[userId] = true;
-        }
-    }
-    const userVolumes = ref<Record<string, number>>(sanitizedVolumes);
-    const localMutes = ref<Record<string, true>>(sanitizedMutes);
+    const userVolumes = ref<Record<string, number>>(
+        Object.fromEntries(
+            Object.entries(cachedUserAudio?.volumes ?? {}).filter(([, v]) => typeof v === 'number' && v >= 0 && v <= 100)
+        )
+    );
+    const localMutes = ref<Record<string, true>>(
+        Object.fromEntries(Object.entries(cachedUserAudio?.mutes ?? {}).filter(([, v]) => v === true)) as Record<string, true>
+    );
 
     // Persistir estos ajustes es debounced (no write-through): setUserVolume
     // se llama en cada tick de un slider.
@@ -87,16 +79,12 @@ export const useVoiceStore = defineStore('voice', () => {
         persistUserAudioTimer = setTimeout(() => {
             persistUserAudioTimer = null;
             // Solo se persisten las entradas que no están en su default: un
-            // volumen en 100 o un mute ausente no aportan nada al hidratar.
-            const volumes: Record<string, number> = {};
-            for (const [userId, vol] of Object.entries(userVolumes.value)) {
-                if (vol !== 100) volumes[userId] = vol;
-            }
-            const mutes: Record<string, true> = {};
-            for (const [userId, muted] of Object.entries(localMutes.value)) {
-                if (muted) mutes[userId] = true;
-            }
-            persistCache(VOICE_USER_AUDIO_CACHE_KEY, 1, { volumes, mutes });
+            // volumen en 100 no aporta nada al hidratar. mutes ya es
+            // true-only (ver toggleLocalMute), no necesita filtrarse.
+            persistCache(VOICE_USER_AUDIO_CACHE_KEY, 1, {
+                volumes: Object.fromEntries(Object.entries(userVolumes.value).filter(([, v]) => v !== 100)),
+                mutes: localMutes.value,
+            });
         }, 150);
     };
 
@@ -105,10 +93,6 @@ export const useVoiceStore = defineStore('voice', () => {
     let localStream: MediaStream | null = null;
     const peers = new Map<string, RTCPeerConnection>();
     const audioElements = new Map<string, HTMLAudioElement>();
-
-    // Distingue la primera conexión del socket de una reconexión (drop de red,
-    // reinicio del backend, laptop suspendida, etc.).
-    let hasConnectedBefore = false;
 
     // Contador de generación: se incrementa en cada intento de unión (manual o
     // de reingreso automático) y en leaveVoice. Cualquier continuación async
@@ -356,27 +340,27 @@ export const useVoiceStore = defineStore('voice', () => {
 
     // ===================== Eventos de socket =====================
 
+    // Toda reconexión (drop de red, backend reiniciado, laptop suspendida)
+    // llega con un socket.id nuevo: el server ya nos sacó de voiceChannels en
+    // su handler de disconnect, así que localmente hay que reflejar eso y
+    // reingresar si seguíamos "conectados" a un canal — si no, el audio P2P
+    // sigue sonando pero el roster del servidor ya no nos tiene, y nadie ve a
+    // nadie hasta el próximo refresh manual. socket.io-client emite el evento
+    // 'reconnect' del Manager (`socket.io`) solo en reconexiones reales,
+    // nunca en la conexión inicial — no hace falta un flag propio para eso.
+    const handleReconnect = () => {
+        if (!connectedChannelId.value) return;
+        const channelId = connectedChannelId.value;
+        connectedChannelId.value = '';
+        peers.forEach((_, socketId) => destroyPeer(socketId));
+        peers.clear();
+        rejoinVoice(channelId);
+    };
+
     // Llamar una vez después de conectar el socket del chat
     const bindSocket = (s: Socket) => {
         socket = s;
-
-        socket.on('connect', () => {
-            // Toda reconexión (drop de red, backend reiniciado, laptop
-            // suspendida) llega con un socket.id nuevo: el server ya nos
-            // sacó de voiceChannels en su handler de disconnect, así que
-            // localmente hay que reflejar eso y reingresar si seguíamos
-            // "conectados" a un canal — si no, el audio P2P sigue sonando
-            // pero el roster del servidor ya no nos tiene, y nadie ve a
-            // nadie hasta el próximo refresh manual.
-            if (hasConnectedBefore && connectedChannelId.value) {
-                const channelId = connectedChannelId.value;
-                connectedChannelId.value = '';
-                peers.forEach((_, socketId) => destroyPeer(socketId));
-                peers.clear();
-                rejoinVoice(channelId);
-            }
-            hasConnectedBefore = true;
-        });
+        s.io.on('reconnect', handleReconnect);
 
         socket.on('disconnect', () => {
             // Todavía "conectados" a un canal según nuestro estado: es un
@@ -468,9 +452,9 @@ export const useVoiceStore = defineStore('voice', () => {
 
     const unbindSocket = () => {
         leaveVoice();
+        socket?.io.off('reconnect', handleReconnect);
         socket = null;
         voiceStates.value = {};
-        hasConnectedBefore = false;
     };
 
     // Pide el estado de voz de los canales indicados (al entrar a una comunidad)
@@ -525,6 +509,14 @@ export const useVoiceStore = defineStore('voice', () => {
 
     type ResultadoJoin = 'ok' | 'retryable' | 'permanent-forbidden' | 'permanent-notfound';
 
+    // Mensaje mostrado al usuario para cada resultado no exitoso — compartido
+    // por joinVoice (unión manual) y rejoinVoice (reingreso automático).
+    const mensajes: Record<Exclude<ResultadoJoin, 'ok'>, string> = {
+        'permanent-forbidden': 'No tenés acceso a este canal de voz.',
+        'permanent-notfound': 'Este canal de voz ya no existe.',
+        retryable: 'El servidor no respondió. Probá de nuevo.',
+    };
+
     // Emite join_voice con ack (con precedente en chat.ts, send_message) y
     // traduce la respuesta del servidor a un resultado simple para el caller.
     const emitJoinWithAck = (channelId: string): Promise<ResultadoJoin> => {
@@ -538,27 +530,15 @@ export const useVoiceStore = defineStore('voice', () => {
                 'join_voice',
                 { channelId },
                 (err: Error | null, res?: { ok: boolean; code?: 'not_found' | 'forbidden' | 'error'; retryable?: boolean }) => {
-                    if (err || !res) {
-                        resolve('retryable');
-                        return;
-                    }
-                    if (res.ok) {
-                        resolve('ok');
-                        return;
-                    }
-                    if (res.retryable) {
-                        resolve('retryable');
-                        return;
-                    }
-                    if (res.code === 'forbidden') {
-                        resolve('permanent-forbidden');
-                        return;
-                    }
-                    if (res.code === 'not_found') {
-                        resolve('permanent-notfound');
-                        return;
-                    }
-                    resolve('retryable');
+                    resolve(
+                        !err && res?.ok
+                            ? 'ok'
+                            : !res?.retryable && res?.code === 'forbidden'
+                                ? 'permanent-forbidden'
+                                : !res?.retryable && res?.code === 'not_found'
+                                    ? 'permanent-notfound'
+                                    : 'retryable'
+                    );
                 }
             );
         });
@@ -617,11 +597,6 @@ export const useVoiceStore = defineStore('voice', () => {
 
         if (resultado === 'ok') return; // el handler de voice_joined completa la unión
 
-        const mensajes: Record<Exclude<ResultadoJoin, 'ok'>, string> = {
-            'permanent-forbidden': 'No tenés acceso a este canal de voz.',
-            'permanent-notfound': 'Este canal de voz ya no existe.',
-            retryable: 'El servidor no respondió. Probá de nuevo.',
-        };
         abandonarReconexion(miIntento, mensajes[resultado]);
     };
 
@@ -659,12 +634,7 @@ export const useVoiceStore = defineStore('voice', () => {
 
             if (resultado === 'permanent-forbidden' || resultado === 'permanent-notfound') {
                 // Reintentar contra un rechazo real estaría mal.
-                abandonarReconexion(
-                    miIntento,
-                    resultado === 'permanent-forbidden'
-                        ? 'No tenés acceso a este canal de voz.'
-                        : 'Este canal de voz ya no existe.'
-                );
+                abandonarReconexion(miIntento, mensajes[resultado]);
                 return;
             }
 
@@ -672,7 +642,7 @@ export const useVoiceStore = defineStore('voice', () => {
             const excedioDeadline = Date.now() - inicio >= REINTENTO_DEADLINE_MS;
             const sinIntentosRestantes = intentoIndex >= REINTENTOS_DELAYS_MS.length;
             if (excedioDeadline || sinIntentosRestantes) {
-                abandonarReconexion(miIntento, 'El servidor no respondió. Probá de nuevo.');
+                abandonarReconexion(miIntento, mensajes.retryable);
                 return;
             }
 

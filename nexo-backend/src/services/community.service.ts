@@ -1,5 +1,5 @@
 import { prisma } from '../db/prisma';
-import { Permissions, ALL_PERMISSIONS, getMemberContext, hasPermission } from '../lib/permissions';
+import { Permissions, ALL_PERMISSIONS, requirePermission } from '../lib/permissions';
 import {
     emitCommunityUpdated,
     emitMemberJoined,
@@ -10,6 +10,7 @@ import {
 import { collectAttachmentKeys, purgeAttachmentObjects } from '../lib/attachmentCleanup';
 import { forbidden, notFound, badRequest, isPrismaError } from '../lib/errors';
 import { generateInviteCode as createInviteCode } from '../lib/inviteCode';
+import { USER_SUMMARY_SELECT } from '../lib/selects';
 import type { CreateCommunityInput, UpdateCommunityInput } from '../schemas/community.schema';
 
 export async function getUserCommunities(userId: string) {
@@ -92,19 +93,13 @@ export async function createCommunity(userId: string, data: CreateCommunityInput
 }
 
 export async function updateCommunity(userId: string, communityId: string, data: UpdateCommunityInput) {
-    const ctx = await getMemberContext(userId, communityId);
-    if (!hasPermission(ctx, Permissions.MANAGE_COMMUNITY)) {
-        throw forbidden('Missing permission: MANAGE_COMMUNITY');
-    }
+    await requirePermission(userId, communityId, 'MANAGE_COMMUNITY');
 
-    const updateData: { name?: string; iconUrl?: string | null; description?: string | null } = {};
-    if (data.name !== undefined) updateData.name = data.name;
-    if (data.iconUrl !== undefined) updateData.iconUrl = data.iconUrl;
-    if (data.description !== undefined) updateData.description = data.description;
-
+    // Zod's `.optional()` yields `undefined` for an absent key, and Prisma
+    // skips undefined-valued keys, so `data` can be passed straight through.
     const updated = await prisma.community.update({
         where: { id: communityId },
-        data: updateData,
+        data,
     });
 
     emitCommunityUpdated(communityId, {
@@ -122,12 +117,7 @@ export async function deleteCommunity(userId: string, communityId: string) {
         throw forbidden('Only the owner can delete the community');
     }
 
-    let attachmentKeys: string[] = [];
-    try {
-        attachmentKeys = await collectAttachmentKeys({ communityId });
-    } catch (error) {
-        console.error('[community.service] Error collecting attachment keys before community delete:', error);
-    }
+    const attachmentKeys = await collectAttachmentKeys({ communityId });
 
     await prisma.community.delete({ where: { id: communityId } });
 
@@ -144,10 +134,7 @@ export async function generateInviteCode(userId: string, communityId: string) {
     const community = await prisma.community.findUnique({ where: { id: communityId } });
     if (!community) throw notFound('Community not found');
 
-    const ctx = await getMemberContext(userId, communityId);
-    if (!hasPermission(ctx, Permissions.CREATE_INVITES)) {
-        throw forbidden('Missing permission: CREATE_INVITES');
-    }
+    await requirePermission(userId, communityId, 'CREATE_INVITES');
 
     const maxAttempts = 3;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -192,7 +179,7 @@ export async function joinCommunity(userId: string, code: string) {
                 role: 'member',
             },
             include: {
-                user: { select: { id: true, username: true, tag: true, avatarUrl: true, status: true } },
+                user: { select: USER_SUMMARY_SELECT },
             },
         });
 

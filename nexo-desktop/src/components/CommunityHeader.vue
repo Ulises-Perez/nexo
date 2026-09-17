@@ -1,5 +1,6 @@
 <template>
   <header
+    ref="headerEl"
     @click="toggleDropdown"
     class="relative h-12 flex items-center justify-between px-4 border-b border-white/[0.04] shadow-sm font-bold text-[14px] text-gray-200 hover:bg-white/[0.04] cursor-pointer transition-all duration-200"
   >
@@ -33,7 +34,7 @@
         <!-- Crear canal / categoría -->
         <button
           v-if="canManageChannels"
-          @click.stop="emitAndClose('create-channel')"
+          @click.stop="isDropdownOpen = false; $emit('create-channel')"
           class="flex items-center justify-between px-2 py-1.5 rounded hover:bg-[#4752C4] hover:text-white text-gray-300 transition-colors"
         >
           <span>Crear canal</span>
@@ -43,7 +44,7 @@
         </button>
         <button
           v-if="canManageChannels"
-          @click.stop="emitAndClose('create-category')"
+          @click.stop="isDropdownOpen = false; $emit('create-category')"
           class="flex items-center justify-between px-2 py-1.5 rounded hover:bg-[#4752C4] hover:text-white text-gray-300 transition-colors"
         >
           <span>Crear categoría</span>
@@ -54,7 +55,7 @@
 
         <!-- Ajustes de Comunidad -->
         <button
-          @click.stop="emitAndClose('open-settings')"
+          @click.stop="isDropdownOpen = false; $emit('open-settings')"
           class="flex items-center justify-between px-2 py-1.5 rounded hover:bg-[#4752C4] hover:text-white text-gray-300 transition-colors"
         >
           <span>Ajustes del servidor</span>
@@ -82,7 +83,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useCommunityStore, Permissions } from '../stores/community';
 
 interface Community {
@@ -94,11 +95,9 @@ interface Community {
 const props = defineProps<{
   community: Community;
   currentUserId?: string;
-  isOpen: boolean;
 }>();
 
-const emit = defineEmits<{
-  (e: 'toggle'): void;
+defineEmits<{
   (e: 'generate-invite'): void;
   (e: 'leave', id: string, name: string): void;
   (e: 'open-settings'): void;
@@ -111,17 +110,24 @@ const communityStore = useCommunityStore();
 const canInvite = computed(() => communityStore.can(Permissions.CREATE_INVITES, props.community.id));
 const canManageChannels = computed(() => communityStore.can(Permissions.MANAGE_CHANNELS, props.community.id));
 
-const isDropdownOpen = ref(props.isOpen);
+const isDropdownOpen = ref(false);
+const headerEl = ref<HTMLElement | null>(null);
 
 const toggleDropdown = () => {
   isDropdownOpen.value = !isDropdownOpen.value;
-  emit('toggle');
 };
 
-const emitAndClose = (event: 'open-settings' | 'create-channel' | 'create-category') => {
-  isDropdownOpen.value = false;
-  if (event === 'open-settings') emit('open-settings');
-  else if (event === 'create-channel') emit('create-channel');
-  else emit('create-category');
+const closeOnOutsideClick = (e: MouseEvent) => {
+  if (!headerEl.value?.contains(e.target as Node)) {
+    isDropdownOpen.value = false;
+  }
 };
+
+onMounted(() => {
+  document.addEventListener('click', closeOnOutsideClick);
+});
+
+onUnmounted(() => {
+  document.removeEventListener('click', closeOnOutsideClick);
+});
 </script>

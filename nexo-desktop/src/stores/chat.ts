@@ -148,6 +148,12 @@ export const useChatStore = defineStore('chat', () => {
         socket.value.emit('typing', { channelId: activeChannelId.value });
     };
 
+    // Cleanup for the one listener bound to the socket's Manager (`socket.io`)
+    // by registerChatSocketHandlers — the Manager can outlive a single socket
+    // instance (multiplexed reuse across connectSocket() calls), so it needs
+    // its own explicit teardown instead of just dropping the socket.
+    let unregisterSocketHandlers: (() => void) | null = null;
+
     const connectSocket = () => {
         const authStore = useAuthStore();
 
@@ -162,7 +168,7 @@ export const useChatStore = defineStore('chat', () => {
             }
         });
 
-        registerChatSocketHandlers(socket.value, {
+        unregisterSocketHandlers = registerChatSocketHandlers(socket.value, {
             activeChannelId,
             cache,
             dms,
@@ -172,6 +178,8 @@ export const useChatStore = defineStore('chat', () => {
 
     const disconnectSocket = () => {
         if (socket.value) {
+            unregisterSocketHandlers?.();
+            unregisterSocketHandlers = null;
             socket.value.disconnect();
             socket.value = null;
         }
@@ -204,15 +212,11 @@ export const useChatStore = defineStore('chat', () => {
         isLoadingHistory: cache.isLoadingHistory,
         shouldShowFriends,
         homeView,
-        unreadCounts: dms.unreadCounts,
-        lastMessages: dms.lastMessages,
         typingUsers: dms.typingUsers,
         getUnreadCount: dms.getUnreadCount,
         getLastMessage: dms.getLastMessage,
-        clearUnread: dms.clearUnread,
         fetchMessages: cache.fetchMessages,
         loadOlderMessages: cache.loadOlderMessages,
-        hasMoreOlder: cache.hasMoreOlder,
         getHasMoreOlder: cache.getHasMoreOlder,
         fetchDMConversations: dms.fetchDMConversations,
         connectSocket,

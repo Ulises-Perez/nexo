@@ -99,11 +99,10 @@ export function setParticipantMuted(channelId: string, socketId: string, muted: 
 }
 
 // `info` describes the quality preset/audio/codec the sharer announced for
-// this share session. It is purely informational — the backend never interprets it, only stores it for the
-// roster to relay to viewers — so untrusted client input is validated
-// defensively before it lands on the shared participant object: any field
-// out of shape drops the whole `info` rather than storing a partial/clamped
-// value that could look valid downstream.
+// this share session. It is purely informational — the backend never
+// interprets it, only stores it for the roster to relay to viewers. The
+// caller (sockets/index.ts) already validated it against untrusted client
+// input before this is called.
 export function setParticipantSharing(
     channelId: string,
     socketId: string,
@@ -115,22 +114,8 @@ export function setParticipantSharing(
     if (participant) {
         participant.sharing = sharing;
         participant.shareId = shareId;
-        if (!sharing) {
-            participant.sharingInfo = undefined;
-        } else {
-            participant.sharingInfo = validateSharingInfo(info);
-        }
+        participant.sharingInfo = sharing ? info : undefined;
     }
-}
-
-function validateSharingInfo(
-    info?: { presetId: string; audio: boolean; codec: string }
-): { presetId: string; audio: boolean; codec: string } | undefined {
-    if (!info) return undefined;
-    if (typeof info.presetId !== 'string' || info.presetId.length > 16) return undefined;
-    if (typeof info.codec !== 'string' || info.codec.length > 8) return undefined;
-    const audio = typeof info.audio === 'boolean' ? info.audio : false;
-    return { presetId: info.presetId, audio, codec: info.codec };
 }
 
 // Voice state of several channels: { channelId: participants[] }

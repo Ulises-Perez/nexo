@@ -17,11 +17,12 @@ interface PrevByteSample {
     timestamp: number;
 }
 
+const SAMPLE_INTERVAL_MS = 1000;
+
 export function createStatsSampler(
     pc: RTCPeerConnection,
     direction: 'inbound' | 'outbound',
-    onSample: (s: VideoStatsSnapshot) => void,
-    intervalMs = 1000
+    onSample: (s: VideoStatsSnapshot) => void
 ): { stop(): void } {
     let prev: PrevByteSample | null = null;
     const reportType = direction === 'inbound' ? 'inbound-rtp' : 'outbound-rtp';
@@ -31,13 +32,9 @@ export function createStatsSampler(
         pc.getStats()
             .then((statsReport) => {
                 try {
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
                     let rtpReport: any = null;
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
                     let remoteInboundReport: any = null;
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
                     let candidatePairReport: any = null;
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
                     const reportsById = new Map<string, any>();
 
                     statsReport.forEach((report: any) => {
@@ -126,7 +123,7 @@ export function createStatsSampler(
             .catch(() => {
                 // Skip this tick if getStats() itself rejects.
             });
-    }, intervalMs);
+    }, SAMPLE_INTERVAL_MS);
 
     return {
         stop() {

@@ -2,7 +2,7 @@ import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import api from '../api/axios';
 import router from '../router';
-import { clearPersistedCache, MESSAGE_CACHE_KEY, DM_PROFILE_CACHE_KEY, COMMUNITY_MEMBERS_CACHE_KEY } from '../composables/persistedCache';
+import { resetSessionState } from '../composables/useSessionReset';
 
 export interface UserConnection {
     id: string;
@@ -48,10 +48,15 @@ export const useAuthStore = defineStore('auth', () => {
         token.value = null;
         user.value = null;
         localStorage.removeItem('nexo_token');
-        // Otra persona podría loguearse en esta misma máquina: los caches
-        // persistidos de mensajes/perfiles de DM son de este usuario, no
-        // deben sobrevivir al logout.
-        clearPersistedCache(MESSAGE_CACHE_KEY, DM_PROFILE_CACHE_KEY, COMMUNITY_MEMBERS_CACHE_KEY);
+    };
+
+    // Full logout: wipes every per-user store/cache (resetSessionState — this
+    // is what actually clears the persisted message/DM-profile/community-
+    // members caches, so no data from this user survives for the next login
+    // on the same machine) and then the auth token itself.
+    const logout = () => {
+        resetSessionState();
+        removeToken();
     };
 
     const fetchUser = async () => {
@@ -83,14 +88,11 @@ export const useAuthStore = defineStore('auth', () => {
     const register = async (data: { username: string; email: string; password: string }): Promise<{ ok: true } | { ok: false; error: string }> => {
         try {
             await api.post('/auth/register', data);
-            const loginResponse = await api.post('/auth/login', { email: data.email, password: data.password });
-            setToken(loginResponse.data.token);
-            await fetchUser();
-            return { ok: true };
+            return login(data.email, data.password);
         } catch (error: any) {
             return { ok: false, error: error.response?.data?.error || 'Error al registrar usuario' };
         }
     };
 
-    return { token, user, setToken, removeToken, fetchUser, login, register };
+    return { token, user, setToken, removeToken, logout, fetchUser, login, register };
 });

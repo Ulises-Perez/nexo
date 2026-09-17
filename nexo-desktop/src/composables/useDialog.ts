@@ -45,7 +45,6 @@ let nextId = 0;
 const state = reactive<{ queue: QueueItem[] }>({ queue: [] });
 
 // Exposed for DialogHost.vue only.
-export const dialogQueue = computed(() => state.queue);
 export const currentDialog = computed<QueueItem | null>(() => state.queue[0] ?? null);
 
 function enqueue(item: Omit<QueueItem, 'id'>): void {

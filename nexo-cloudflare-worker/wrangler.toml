@@ -20,6 +20,5 @@ WORKER_URL = "https://nexo-upload-worker.devk.workers.dev"
 # POST /api/upload/presign. Presign returns 503 until it is set.
 # Locally, put it in `.dev.vars` as `UPLOAD_SECRET=...`.
 #
-# Optional var: ALLOWED_ORIGINS = "https://example.com,https://other.example"
-# Comma-separated extra browser origins allowed to PUT uploads, on top of the
-# built-in Tauri/localhost defaults. Add it under [vars] only if needed.
+# Allowed browser origins for CORS/PUT are the built-in Tauri/localhost
+# defaults hardcoded in src/index.ts (DEFAULT_ALLOWED_ORIGINS).

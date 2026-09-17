@@ -56,52 +56,16 @@
         </div>
 
         <!-- AUDIO -->
-        <div 
-          v-else-if="attachment.type === 'audio'" 
-          class="attachment-audio rounded-xl bg-[#1a1b1e] border border-white/[0.04] max-w-[400px] overflow-hidden"
+        <div
+          v-else-if="attachment.type === 'audio'"
+          class="attachment-audio rounded-xl bg-[#1a1b1e] border border-white/[0.04] max-w-[400px] overflow-hidden px-4 py-3"
         >
-          <div class="flex items-center gap-3 px-4 py-3">
-            <button 
-              @click="toggleAudio(attachment.id)"
-              class="audio-play-btn w-10 h-10 rounded-full bg-indigo-500 hover:bg-indigo-400 flex items-center justify-center flex-shrink-0 transition-all duration-200 shadow-lg shadow-indigo-500/20"
-            >
-              <!-- Play -->
-              <svg v-if="!isPlaying(attachment.id)" xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-white ml-0.5" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M8 5.14v14l11-7-11-7z" />
-              </svg>
-              <!-- Pause -->
-              <svg v-else xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-white" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z" />
-              </svg>
-            </button>
-
-            <div class="flex-1 min-w-0">
-              <div class="flex items-center gap-2 mb-1.5">
-                <span v-if="attachment.name" class="text-[13px] text-gray-300 font-medium truncate">{{ decodeHtmlEntities(attachment.name) }}</span>
-                <span v-else class="text-[13px] text-gray-400 font-medium">Audio</span>
-              </div>
-              <!-- Waveform / progress bar -->
-              <div class="audio-waveform relative h-[6px] bg-white/[0.06] rounded-full overflow-hidden">
-                <div 
-                  class="absolute left-0 top-0 h-full bg-indigo-500 rounded-full transition-all duration-100"
-                  :style="{ width: getAudioProgress(attachment.id) + '%' }"
-                ></div>
-              </div>
-              <div class="flex items-center justify-between mt-1">
-                <span class="text-[10px] text-gray-600">{{ formatAudioTime(getAudioCurrentTime(attachment.id)) }}</span>
-                <span v-if="attachment.duration" class="text-[10px] text-gray-600">{{ formatAudioTime(attachment.duration) }}</span>
-                <span v-if="attachment.size" class="text-[10px] text-gray-600">{{ formatFileSize(attachment.size) }}</span>
-              </div>
-            </div>
+          <audio :src="attachment.url" controls preload="metadata" class="w-full max-w-[400px]"></audio>
+          <div class="flex items-center gap-2 mt-1.5">
+            <span v-if="attachment.name" class="text-[13px] text-gray-300 font-medium truncate">{{ decodeHtmlEntities(attachment.name) }}</span>
+            <span v-else class="text-[13px] text-gray-400 font-medium">Audio</span>
+            <span v-if="attachment.size" class="text-[10px] text-gray-600 ml-auto flex-shrink-0">{{ formatFileSize(attachment.size) }}</span>
           </div>
-
-          <audio 
-            :ref="(el) => setAudioRef(attachment.id, el as HTMLAudioElement)"
-            :src="attachment.url"
-            preload="metadata"
-            @timeupdate="onAudioTimeUpdate(attachment.id)"
-            @ended="onAudioEnded(attachment.id)"
-          ></audio>
         </div>
 
         <!-- GENERIC FILE -->
@@ -131,7 +95,6 @@
 </template>
 
 <script setup lang="ts">
-import { reactive } from 'vue';
 import type { MessageAttachment } from '../stores/chat';
 import { decodeHtmlEntities } from '../composables/decodeHtmlEntities';
 
@@ -140,79 +103,11 @@ defineProps<{
   attachments?: MessageAttachment[];
 }>();
 
-// ========= Audio Player State =========
-const audioRefs: Record<string, HTMLAudioElement | null> = {};
-const audioStates = reactive<Record<string, { playing: boolean; progress: number; currentTime: number }>>({});
-
-const setAudioRef = (id: string, el: HTMLAudioElement | null) => {
-  audioRefs[id] = el;
-  if (!audioStates[id]) {
-    audioStates[id] = { playing: false, progress: 0, currentTime: 0 };
-  }
-};
-
-const isPlaying = (id: string): boolean => {
-  return audioStates[id]?.playing || false;
-};
-
-const getAudioProgress = (id: string): number => {
-  return audioStates[id]?.progress || 0;
-};
-
-const getAudioCurrentTime = (id: string): number => {
-  return audioStates[id]?.currentTime || 0;
-};
-
-const toggleAudio = (id: string) => {
-  const audio = audioRefs[id];
-  if (!audio) return;
-
-  // Pausar todos los demás audios
-  Object.keys(audioRefs).forEach(key => {
-    if (key !== id && audioRefs[key] && audioStates[key]?.playing) {
-      audioRefs[key]!.pause();
-      audioStates[key].playing = false;
-    }
-  });
-
-  if (audioStates[id]?.playing) {
-    audio.pause();
-    audioStates[id].playing = false;
-  } else {
-    audio.play();
-    audioStates[id].playing = true;
-  }
-};
-
-const onAudioTimeUpdate = (id: string) => {
-  const audio = audioRefs[id];
-  if (!audio || !audioStates[id]) return;
-  
-  audioStates[id].currentTime = audio.currentTime;
-  if (audio.duration) {
-    audioStates[id].progress = (audio.currentTime / audio.duration) * 100;
-  }
-};
-
-const onAudioEnded = (id: string) => {
-  if (audioStates[id]) {
-    audioStates[id].playing = false;
-    audioStates[id].progress = 0;
-    audioStates[id].currentTime = 0;
-  }
-};
-
 // ========= Helpers =========
 const formatFileSize = (bytes: number): string => {
   if (bytes < 1024) return bytes + ' B';
   if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
   return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
-};
-
-const formatAudioTime = (seconds: number): string => {
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  return `${mins}:${secs.toString().padStart(2, '0')}`;
 };
 
 const openLightbox = (url: string) => {
@@ -227,13 +122,5 @@ const openLightbox = (url: string) => {
 
 .attachment-video video {
   display: block;
-}
-
-.audio-play-btn:active {
-  transform: scale(0.92);
-}
-
-.audio-waveform {
-  cursor: pointer;
 }
 </style>
