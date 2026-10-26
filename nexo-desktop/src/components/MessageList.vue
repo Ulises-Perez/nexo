@@ -2,20 +2,18 @@
   <div class="py-4">
     <template v-for="row in visibleRows" :key="row.key">
       <!-- Date separator -->
-      <div
-        v-if="row.showDateSeparator"
-        class="date-separator flex items-center gap-3 px-4 my-4"
-      >
-        <div class="flex-1 h-px bg-white/[0.06]"></div>
-        <span class="text-[11px] font-medium text-gray-500 uppercase tracking-wider whitespace-nowrap">
+      <div v-if="row.showDateSeparator" class="relative flex items-center justify-center my-4">
+        <div class="absolute inset-0 flex items-center px-4">
+          <div class="w-full h-px bg-white/[0.06]"></div>
+        </div>
+        <span class="relative text-[11px] font-mono uppercase tracking-wider text-app-textMuted bg-white/[0.04] px-2.5 py-0.5 rounded-full border border-white/5">
           {{ row.dateLabel }}
         </span>
-        <div class="flex-1 h-px bg-white/[0.06]"></div>
       </div>
 
       <!-- Message row -->
       <div
-        class="channel-msg group relative flex px-4 py-0.5 transition-colors duration-100 hover:bg-white/[0.02]"
+        class="channel-msg group relative flex gap-3.5 px-4 py-0.5 transition-colors duration-150 hover:bg-white/[0.02]"
         :data-msg-id="row.msg.id"
         :class="[
           row.grouped ? '' : 'mt-3',
@@ -24,47 +22,42 @@
         style="content-visibility: auto; contain-intrinsic-size: auto 72px;"
       >
         <!-- Hover timestamp (compact, single line) -->
-        <div
-          v-if="row.grouped"
-          class="w-[40px] flex-shrink-0 flex items-start justify-center pt-0.5"
-        >
-          <span class="text-[10px] text-gray-600 opacity-0 group-hover:opacity-100 transition-opacity duration-150 select-none leading-none">
+        <div v-if="row.grouped" class="w-9 shrink-0 flex items-start justify-center pt-0.5">
+          <span class="text-[10px] font-mono text-app-textMuted opacity-0 group-hover:opacity-100 transition-opacity duration-150 select-none leading-none">
             {{ row.timeLabel }}
           </span>
         </div>
 
         <!-- Avatar (first in group) -->
-        <div
-          v-else
-          class="w-[40px] flex-shrink-0 pt-0.5 cursor-pointer"
-          @click="openProfile(row.msg)"
-        >
+        <div v-else class="shrink-0 pt-0.5 cursor-pointer" @click="openProfile(row.msg)">
           <UserAvatar
             :username="row.msg.user?.username || '?'"
             :avatarUrl="row.msg.user?.avatarUrl"
-            :status="row.msg.user?.status || 'offline'"
-            size="md"
+            status="offline"
+            size="sm"
             :showStatus="false"
           />
         </div>
 
         <!-- Content -->
-        <div class="flex-1 min-w-0 ml-3">
-          <!-- Username + timestamp (inline single line) -->
-          <div
-            v-if="!row.grouped"
-            class="inline-flex items-baseline gap-2 mb-0.5 leading-none"
-          >
+        <div class="flex-1 min-w-0 space-y-1">
+          <!-- Username + role tag + timestamp -->
+          <div v-if="!row.grouped" class="flex items-baseline gap-2.5">
             <span
-              class="text-[14px] font-semibold cursor-pointer hover:underline"
+              class="text-[13px] font-medium cursor-pointer hover:underline"
               :style="{ color: row.color }"
               @click="openProfile(row.msg)"
             >
               {{ row.msg.user?.username || 'Usuario' }}
             </span>
-            <span class="text-[11px] text-gray-600 font-normal select-none">
-              {{ row.timeLabel }}
+            <span
+              v-if="roleTag(row.msg)"
+              class="text-[10px] font-mono px-1.5 py-0.2 rounded shrink-0"
+              :style="roleTagStyle(roleTag(row.msg)!.color)"
+            >
+              {{ roleTag(row.msg)!.name }}
             </span>
+            <span class="text-[11px] font-mono text-app-textMuted">{{ row.timeLabel }}</span>
           </div>
 
           <!-- Edición inline -->
@@ -75,49 +68,72 @@
               v-model="editingContent"
               @keydown.enter.prevent="confirmEdit(row.msg)"
               @keydown.esc="cancelEdit"
-              class="w-full bg-[#1a1b1e] text-white text-[14px] rounded-lg px-3 py-2 focus:outline-none border border-white/[0.08] focus:border-indigo-500/50"
+              class="w-full bg-app-elevated text-white text-[13px] rounded-custom px-3 py-2 focus:outline-none shadow-[inset_0_0_0_1px_rgba(255,241,226,0.07)] focus:border-app-accent/50"
             />
-            <p class="text-[11px] text-gray-500 mt-1">
-              Enter para <span class="text-indigo-400">guardar</span> · Esc para <span class="text-indigo-400">cancelar</span>
+            <p class="text-[11px] text-app-textMuted mt-1">
+              Enter para <span class="text-app-accentText">guardar</span> · Esc para <span class="text-app-accentText">cancelar</span>
             </p>
           </div>
 
           <!-- Message content (text + media) -->
           <template v-else>
-            <MessageContent
-              :content="row.msg.content"
-              :attachments="row.msg.attachments"
-            />
-            <span v-if="row.msg.isEdited" class="text-[10px] text-gray-600 select-none ml-1">(editado)</span>
+            <MessageContent :content="row.msg.content" :attachments="row.msg.attachments" />
+            <span v-if="row.msg.isEdited" class="text-[10px] text-app-textMuted select-none ml-1">(editado)</span>
             <p v-if="row.msg.failed" class="text-[11px] text-red-400 mt-0.5">No se pudo enviar este mensaje</p>
           </template>
         </div>
 
-        <!-- Acciones de mensaje (hover) -->
+        <!-- Un solo botón por mensaje: el menú se despliega en la capa superior
+             anclado a él (popover nativo, sin listeners de click-outside). El
+             botón se revela por opacidad, no se mueve: el hover no empuja nada. -->
         <div
           v-if="editingId !== row.msg.id && (canEdit(row.msg) || canDelete(row.msg))"
-          class="absolute -top-3 right-4 hidden group-hover:flex items-center bg-[#1a1b1e] border border-white/[0.08] rounded-lg shadow-lg overflow-hidden"
+          class="message-actions absolute -top-1 right-3 z-10"
         >
           <button
-            v-if="canEdit(row.msg)"
-            @click="startEdit(row.msg)"
-            class="p-1.5 text-gray-400 hover:text-gray-200 hover:bg-white/[0.06] transition-colors"
-            title="Editar mensaje"
+            type="button"
+            :popovertarget="`message-actions-${row.msg.id}`"
+            class="message-actions-trigger w-7 h-7 flex items-center justify-center rounded-custom text-app-textMuted hover:text-white hover:bg-white/[0.06] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-app-accent/60"
+            title="Opciones del mensaje"
+            :aria-label="`Opciones del mensaje de ${row.msg.user?.username || 'este usuario'}`"
+            @click="positionMessageMenu($event, row.msg.id)"
           >
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <circle cx="5" cy="12" r="1.5" />
+              <circle cx="12" cy="12" r="1.5" />
+              <circle cx="19" cy="12" r="1.5" />
             </svg>
           </button>
-          <button
-            v-if="canDelete(row.msg)"
-            @click="handleDelete(row.msg)"
-            class="p-1.5 text-gray-400 hover:text-red-400 hover:bg-red-500/10 transition-colors"
-            title="Eliminar mensaje"
+
+          <div
+            :id="`message-actions-${row.msg.id}`"
+            popover="auto"
+            class="message-actions-panel menu-appear w-48 rounded-custom bg-app-elevated p-1.5 hairline-t hairline-r hairline-b hairline-l"
           >
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-            </svg>
-          </button>
+            <button
+              v-if="canEdit(row.msg)"
+              type="button"
+              class="w-full flex items-center gap-2 text-left px-2.5 py-2 rounded-custom text-[13px] text-app-textSecondary hover:bg-white/[0.06] hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-app-accent/60"
+              @click="closeMessageActions(row.msg.id); startEdit(row.msg)"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+              </svg>
+              Editar
+            </button>
+            <div v-if="canEdit(row.msg) && canDelete(row.msg)" class="my-1 h-px bg-white/[0.06]" aria-hidden="true" />
+            <button
+              v-if="canDelete(row.msg)"
+              type="button"
+              class="w-full flex items-center gap-2 text-left px-2.5 py-2 rounded-custom text-[13px] text-red-400 hover:bg-red-500/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-app-accent/60"
+              @click="closeMessageActions(row.msg.id); handleDelete(row.msg)"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+              </svg>
+              Eliminar
+            </button>
+          </div>
         </div>
       </div>
     </template>
@@ -207,6 +223,52 @@ const usernameColor = (msg: ChatMessage): string => {
   return getUsernameColor(msg.user?.username || '?');
 };
 
+// The colored role tag pill next to a message's author, if the member has
+// one — same "highest role with a color" rule as usernameColor/MemberList.
+const roleTag = (msg: ChatMessage): { name: string; color: string } | null => {
+  if (!communityStore.activeCommunityId) return null;
+  const member = communityStore.activeMembers.find(m => m.userId === msg.userId);
+  const colored = member?.roles.find(r => r.color);
+  return colored?.color ? { name: colored.name, color: colored.color } : null;
+};
+
+// The menu lives in the top layer: close it before acting, so it never floats
+// over the inline editor (or the confirm dialog) it just opened.
+const closeMessageActions = (messageId: string) => {
+  const panel = document.getElementById(`message-actions-${messageId}`);
+  if (panel instanceof HTMLElement && typeof panel.hidePopover === 'function') panel.hidePopover();
+};
+
+// Menus are laid out from the trigger's rect. A popover gets `inset: 0` from the
+// UA sheet, so relying on CSS anchor positioning left the panel at the
+// viewport's left edge on engines without it; measuring is one code path
+// everywhere. Right edges align, the box clamps to the viewport, and it flips
+// above the button when there is no room below.
+const MESSAGE_MENU_WIDTH = 192;
+const MESSAGE_MENU_HEIGHT = 92;
+
+const positionMessageMenu = (event: MouseEvent, messageId: string) => {
+  const trigger = event.currentTarget as HTMLElement | null;
+  const panel = document.getElementById(`message-actions-${messageId}`);
+  if (!trigger || !panel) return;
+
+  const rect = trigger.getBoundingClientRect();
+  const width = panel.offsetWidth || MESSAGE_MENU_WIDTH;
+  const height = panel.offsetHeight || MESSAGE_MENU_HEIGHT;
+  const left = Math.min(Math.max(8, rect.right - width), window.innerWidth - width - 8);
+  const below = rect.bottom + 6;
+  const top = below + height > window.innerHeight - 8 ? Math.max(8, rect.top - height - 6) : below;
+
+  panel.style.left = `${left}px`;
+  panel.style.top = `${top}px`;
+};
+
+const roleTagStyle = (color: string) => ({
+  color,
+  backgroundColor: `${color}1a`, // ~10% alpha
+  border: `1px solid ${color}33`, // ~20% alpha
+});
+
 // ===================== Precomputed rows + windowed rendering =====================
 const rows = useMessageRows(() => props.messages, usernameColor);
 
@@ -254,3 +316,37 @@ defineExpose({
   hasHiddenRows,
 });
 </script>
+
+<style scoped>
+/* The row's option button reveals by opacity only — no displacement, so the
+   densest surface in the app never moves under the pointer. */
+.message-actions {
+  opacity: 0;
+  transition: opacity 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.channel-msg:hover > .message-actions,
+.message-actions:focus-within,
+.message-actions:has([popover]:popover-open) {
+  opacity: 1;
+}
+
+/* No hover state on touch/pen: keep the control reachable. */
+@media (hover: none) {
+  .message-actions {
+    opacity: 1;
+  }
+}
+
+/* A popover gets `inset: 0` from the UA sheet, so every side must be
+   neutralised or the menu lands at the viewport's left edge. Coordinates come
+   from the trigger's rect (see positionMessageMenu). */
+.message-actions-panel {
+  position: fixed;
+  margin: 0;
+  left: 0;
+  top: 0;
+  right: auto;
+  bottom: auto;
+}
+</style>

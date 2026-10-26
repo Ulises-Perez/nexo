@@ -1,118 +1,154 @@
 <template>
-  <div class="flex-1 overflow-y-auto py-3 custom-scrollbar">
-    <div v-for="category in categories" :key="category.id" class="mb-4">
+  <div class="min-h-0 min-w-0 py-1.5 space-y-3">
+    <div v-for="category in categories" :key="category.id" class="min-w-0">
 
-      <div class="group/cat flex items-center gap-1 px-4 mb-1">
-        <h3 class="text-xs font-semibold text-gray-400 hover:text-gray-300 uppercase tracking-wider cursor-pointer flex items-center gap-1 flex-1 min-w-0">
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3 transition-transform flex-shrink-0" viewBox="0 0 20 20" fill="currentColor">
-            <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" />
+      <div class="group/cat flex items-center justify-between gap-1 px-1.5 py-1">
+        <button
+          type="button"
+          class="flex items-center gap-1.5 min-w-0 flex-1 rounded-custom px-1 py-0.5 text-left text-[10px] font-mono uppercase tracking-wider text-app-textMuted hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-app-accent/60"
+          :aria-expanded="!isCategoryCollapsed(category)"
+          :title="isCategoryCollapsed(category) ? 'Mostrar canales' : 'Ocultar canales'"
+          @click="toggleCategory(category)"
+        >
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            class="w-3 h-3 shrink-0 transition-transform duration-200 ease-out"
+            :class="isCategoryCollapsed(category) ? '-rotate-90' : ''"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+          >
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
           </svg>
           <span class="truncate">{{ category.name }}</span>
-        </h3>
+        </button>
 
         <!-- Acciones de categoría (con permiso) -->
-        <template v-if="canManageChannels">
+        <span v-if="canManageChannels" class="flex items-center gap-1.5 shrink-0 opacity-0 group-hover/cat:opacity-100 focus-within:opacity-100 transition-opacity">
           <button
-            @click="settingsCategory = category"
-            class="opacity-0 group-hover/cat:opacity-100 text-gray-500 hover:text-gray-200 transition-all flex-shrink-0"
+            type="button"
+            @click.stop="settingsCategory = category"
+            @keydown.stop
+            class="p-0.5 rounded text-app-textMuted hover:text-white transition-colors focus-visible:ring-2 focus-visible:ring-app-accent/60"
             title="Ajustes de la categoría"
           >
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
             </svg>
           </button>
           <button
-            @click="$emit('create-channel', category.id)"
-            class="text-gray-500 hover:text-gray-200 transition-colors flex-shrink-0"
+            type="button"
+            @click.stop="$emit('create-channel', category.id)"
+            @keydown.stop
+            class="p-0.5 rounded text-app-textMuted hover:text-white transition-colors text-[13px] leading-none focus-visible:ring-2 focus-visible:ring-app-accent/60"
             title="Crear canal"
           >
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
-            </svg>
+            +
           </button>
-        </template>
+        </span>
       </div>
 
-      <ul class="px-2 mt-1">
-        <li v-for="channel in category.channels" :key="channel.id">
+      <div
+        class="space-y-1 mt-0.5 px-0.5 overflow-hidden transition-[max-height,opacity] duration-200 ease-out"
+        :class="isCategoryCollapsed(category) ? 'max-h-0 opacity-0' : 'max-h-[40rem] opacity-100'"
+      >
+        <div v-for="channel in category.channels" :key="channel.id" class="min-w-0">
           <div
             @click="handleChannelClick(channel)"
-            class="group/ch px-2 py-1.5 mb-[2px] rounded cursor-pointer hover:bg-[#35373C] hover:text-gray-200 transition-colors flex items-center gap-1.5"
-            :class="{
-              'bg-[#404249] text-white': isChannelActive(channel),
-              'text-gray-400': !isChannelActive(channel)
-            }"
+            @keydown="handleChannelKeydown($event, channel)"
+            role="button"
+            tabindex="0"
+            :aria-current="isChannelActive(channel) ? 'true' : undefined"
+            class="group/ch flex items-center justify-between gap-2 px-2 py-2 rounded-custom cursor-pointer transition-[background-color,color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-app-accent/60 min-w-0"
+            :class="isChannelActive(channel)
+              ? 'bg-white/[0.045] text-white font-medium'
+              : 'text-app-textSecondary hover:bg-white/[0.03] hover:text-white'"
           >
-            <!-- Icono: # para texto, altavoz para voz -->
-            <svg v-if="channel.type === 'voice'" xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 opacity-60 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
-            </svg>
-            <svg v-else xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 opacity-60 flex-shrink-0" viewBox="0 0 20 20" fill="currentColor">
-              <path fill-rule="evenodd" d="M9.243 3.03a1 1 0 01.727 1.213L9.53 6h2.94l.539-2.757a1 1 0 011.96.393l-.46 2.364h2.793a1 1 0 110 2h-2.4l-.79 4h2.793a1 1 0 110 2h-3.186l-.539 2.757a1 1 0 11-1.96-.393l.46-2.364H8.47l-.539 2.757a1 1 0 11-1.96-.393l.46-2.364H3.638a1 1 0 110-2h2.4l.79-4H3.638a1 1 0 110-2h3.186l.539-2.757a1 1 0 011.213-.727zM9.138 8l-.79 4h2.94l.79-4H9.138z" clip-rule="evenodd" />
-            </svg>
-
-            <span
-              class="truncate flex-1 font-medium"
-              :class="{ 'text-gray-100 font-semibold': hasUnread(channel) }"
-            >{{ channel.name }}</span>
-
-            <!-- Badge de no leídos del canal -->
-            <span
-              v-if="hasUnread(channel)"
-              class="min-w-[18px] h-[18px] bg-indigo-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center px-1 shadow-lg flex-shrink-0"
-            >
-              {{ communityStore.getChannelUnread(channel.id) > 99 ? '99+' : communityStore.getChannelUnread(channel.id) }}
-            </span>
-
-            <!-- Engranaje de ajustes del canal (con permiso) -->
-            <button
-              v-if="canManageChannels"
-              @click.stop="settingsChannel = channel"
-              class="opacity-0 group-hover/ch:opacity-100 text-gray-500 hover:text-gray-200 transition-all flex-shrink-0"
-              title="Ajustes del canal"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            <div class="flex items-center gap-2.5 min-w-0 flex-1">
+              <!-- Icono: # para texto, altavoz para voz -->
+              <span
+                v-if="channel.type !== 'voice'"
+                class="font-mono text-[14px] shrink-0"
+                :class="isChannelActive(channel) ? 'text-app-accentText' : 'text-app-textMuted group-hover/ch:text-app-textSecondary'"
+              >#</span>
+              <svg
+                v-else
+                xmlns="http://www.w3.org/2000/svg"
+                class="h-3.5 w-3.5 shrink-0"
+                :class="isChannelActive(channel) ? 'text-app-accentText' : 'text-app-textMuted group-hover/ch:text-app-textSecondary'"
+                fill="none" viewBox="0 0 24 24" stroke="currentColor"
+              >
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
               </svg>
-            </button>
+
+              <span class="text-[12.5px] leading-5 truncate min-w-0">{{ channel.name }}</span>
+            </div>
+
+            <div class="flex items-center gap-1.5 shrink-0 max-w-[45%]">
+              <!-- Badge de no leídos del canal -->
+              <span
+                v-if="hasUnread(channel)"
+                class="text-[10px] font-mono font-medium text-app-accentText shrink-0"
+              >
+                {{ communityStore.getChannelUnread(channel.id) > 99 ? '99+' : communityStore.getChannelUnread(channel.id) }}
+              </span>
+
+              <!-- Engranaje de ajustes del canal (con permiso) -->
+              <button
+                v-if="canManageChannels"
+                type="button"
+                @click.stop="settingsChannel = channel"
+                @keydown.stop
+                class="p-0.5 rounded opacity-0 group-hover/ch:opacity-100 focus:opacity-100 text-app-textMuted hover:text-white transition-opacity focus-visible:ring-2 focus-visible:ring-app-accent/60"
+                title="Ajustes del canal"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+              </button>
+            </div>
           </div>
 
           <!-- Participantes del canal de voz -->
-          <ul v-if="channel.type === 'voice' && voiceStore.getParticipants(channel.id).length > 0" class="ml-7 mb-1">
-            <li
+          <div v-if="channel.type === 'voice' && voiceStore.getParticipants(channel.id).length > 0" class="pl-8 pr-2.5 py-1.5 space-y-1 min-w-0">
+            <div
               v-for="participant in voiceStore.getParticipants(channel.id)"
               :key="participant.socketId"
               @click="openMenu(participant, $event)"
               @contextmenu.prevent.stop="openMenu(participant, $event)"
-              class="group/p flex items-center gap-2 px-2 py-1 text-gray-400 rounded cursor-pointer hover:bg-white/[0.04] hover:text-gray-200 transition-colors"
+              @keydown="handleParticipantKeydown($event, participant)"
+              role="button"
+              tabindex="0"
+              :aria-label="`Opciones de voz de ${participant.username}`"
+              class="group/p flex items-center gap-2 px-2 py-1.5 rounded-custom cursor-pointer text-app-textSecondary hover:bg-white/[0.03] hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-app-accent/60 min-w-0"
             >
               <!-- Borde verde completo mientras el usuario habla -->
               <div
-                class="rounded-full ring-2 transition-all duration-150"
+                class="rounded-full ring-2 transition-all duration-150 shrink-0"
                 :class="voiceStore.isSpeaking(participant.socketId) ? 'ring-emerald-400' : 'ring-transparent'"
               >
                 <UserAvatar
                   :username="participant.username"
                   :avatarUrl="participant.avatarUrl"
                   status="online"
-                  size="xs"
+                  size="xxs"
                   :showStatus="false"
                 />
               </div>
               <span
-                class="text-[13px] truncate flex-1 transition-colors"
+                class="text-[11.5px] leading-4 truncate flex-1 min-w-0 transition-colors"
                 :class="{
-                  'text-gray-100': voiceStore.isSpeaking(participant.socketId),
-                  'text-gray-500': voiceStore.isLocallyMuted(participant.userId)
+                  'text-white': voiceStore.isSpeaking(participant.socketId),
+                  'text-app-textMuted': voiceStore.isLocallyMuted(participant.userId)
                 }"
               >{{ participant.username }}</span>
               <!-- Silenciado localmente para mí (distinto del mic-muteado de abajo) -->
               <svg
                 v-if="voiceStore.isLocallyMuted(participant.userId)"
                 xmlns="http://www.w3.org/2000/svg"
-                class="h-3.5 w-3.5 text-gray-500 flex-shrink-0"
+                class="h-3.5 w-3.5 text-app-textMuted flex-shrink-0"
                 fill="none"
                 viewBox="0 0 24 24"
                 stroke="currentColor"
@@ -125,8 +161,10 @@
               </svg>
               <button
                 v-if="participant.sharing && participant.socketId !== voiceStore.ownSocketId()"
+                type="button"
                 @click.stop="watchParticipant(participant)"
-                class="text-emerald-400 hover:text-emerald-300 flex-shrink-0"
+                @keydown.stop
+                class="text-emerald-400 hover:text-emerald-300 flex-shrink-0 rounded focus-visible:ring-2 focus-visible:ring-app-accent/60"
                 :title="sharingTooltip(participant)"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -146,10 +184,10 @@
                 @view-profile="handleViewProfile(participant)"
                 @close="openMenuFor = null"
               />
-            </li>
-          </ul>
-        </li>
-      </ul>
+            </div>
+          </div>
+        </div>
+      </div>
 
     </div>
 
@@ -221,6 +259,17 @@ const profileStore = useUserProfileStore();
 
 const settingsChannel = ref<Channel | null>(null);
 const settingsCategory = ref<Category | null>(null);
+
+// Categories fold like a drawer. The state is a view preference (local, not
+// product data) and the transition lives on the wrapper in the template.
+const collapsedCategories = ref<Record<string, boolean>>({});
+const isCategoryCollapsed = (category: Category) => !!collapsedCategories.value[category.id];
+const toggleCategory = (category: Category) => {
+  collapsedCategories.value = {
+    ...collapsedCategories.value,
+    [category.id]: !collapsedCategories.value[category.id],
+  };
+};
 const isSavingChannel = ref(false);
 const isDeletingChannel = ref(false);
 const isSavingCategory = ref(false);
@@ -292,7 +341,12 @@ watch(
 );
 
 const isChannelActive = (channel: Channel): boolean => {
-  if (channel.type === 'voice') return voiceStore.connectedChannelId === channel.id;
+  // A voice channel row stays highlighted while actually connected to it OR
+  // while merely selected (props.activeChannelId, set by Dashboard's
+  // selectChannel via communityStore.setActiveChannel) — otherwise leaving
+  // voice, or still being mid-join, desyncs the sidebar from the content
+  // pane, which keeps showing that voice channel's view.
+  if (channel.type === 'voice') return voiceStore.connectedChannelId === channel.id || props.activeChannelId === channel.id;
   return props.activeChannelId === channel.id;
 };
 
@@ -303,11 +357,20 @@ const hasUnread = (channel: Channel): boolean => {
 };
 
 const handleChannelClick = (channel: Channel) => {
-  if (channel.type === 'voice') {
-    voiceStore.joinVoice(channel.id);
-  } else {
-    emit('select-channel', channel.id);
-  }
+  emit('select-channel', channel.id);
+};
+
+const handleChannelKeydown = (event: KeyboardEvent, channel: Channel) => {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  event.preventDefault();
+  handleChannelClick(channel);
+};
+
+const handleParticipantKeydown = (event: KeyboardEvent, participant: VoiceParticipant) => {
+  if (event.currentTarget !== event.target) return;
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  event.preventDefault();
+  openMenu(participant, event as unknown as MouseEvent);
 };
 
 const saveChannelName = async (name: string) => {

@@ -2,34 +2,34 @@
   <BaseModal
     :show="show"
     width="480px"
-    panel-class="bg-[#313338] rounded-xl flex flex-col"
+    panel-class="bg-app-elevated rounded-custom hairline-t hairline-r hairline-b hairline-l flex flex-col"
     title="Compartir pantalla"
     subtitle="Elegí la calidad antes de elegir qué compartir"
     @close="emit('close')"
   >
-    <div class="px-6 flex flex-col max-h-[60vh] overflow-y-auto custom-scrollbar">
+    <div class="px-6 flex flex-col max-h-[60vh] overflow-y-auto">
       <!-- Presets de calidad -->
       <div class="mb-4">
-        <label class="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">Calidad</label>
+        <label class="block text-xs font-bold text-app-textSecondary uppercase tracking-widest mb-2">Calidad</label>
         <div class="flex flex-col gap-2">
           <label
             v-for="preset in SCREEN_SHARE_PRESETS"
             :key="preset.id"
-            class="flex items-center gap-3 p-3 rounded-lg cursor-pointer transition-colors"
-            :class="presetId === preset.id ? 'bg-[#404249]' : 'bg-[#2B2D31] hover:bg-[#35373C]'"
+            class="flex items-center gap-3 p-3 rounded-custom cursor-pointer transition-colors"
+            :class="presetId === preset.id ? 'bg-app-accent/15 border border-app-accent/30' : 'bg-app-sidebar hover:bg-white/[0.06] hairline-t hairline-r hairline-b hairline-l'"
           >
-            <input type="radio" :value="preset.id" v-model="presetId" class="accent-indigo-500" />
+            <input type="radio" :value="preset.id" v-model="presetId" class="accent-app-accent" />
             <div class="min-w-0 flex-1">
-              <p class="text-gray-200 font-medium text-sm flex items-center gap-2">
+              <p class="text-app-textPrimary font-medium text-sm flex items-center gap-2">
                 {{ preset.label }}
                 <span
                   v-if="preset.recommended"
-                  class="text-[10px] font-bold uppercase tracking-wide text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded"
+                  class="text-[10px] font-bold uppercase tracking-wide text-app-accentText bg-app-accent/20 px-1.5 py-0.5 rounded"
                 >
                   Recomendado
                 </span>
               </p>
-              <p class="text-gray-500 text-xs">
+              <p class="text-app-textMuted text-xs">
                 ~{{ formatMbps(preset.maxBitrateKbps) }} Mbps de subida por espectador · hasta {{ preset.maxWatchers }} espectadores
               </p>
             </div>
@@ -39,21 +39,21 @@
 
       <!-- Optimizar para -->
       <div class="mb-4">
-        <label class="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">Optimizar para</label>
-        <div class="flex bg-[#2B2D31] rounded-lg p-1 gap-1">
+        <label class="block text-xs font-bold text-app-textSecondary uppercase tracking-widest mb-2">Optimizar para</label>
+        <div class="flex bg-app-sidebar rounded-custom p-1 gap-1">
           <button
             type="button"
             @click="optimizeFor = 'motion'"
-            class="flex-1 text-sm font-medium py-1.5 rounded-md transition-colors"
-            :class="optimizeFor === 'motion' ? 'bg-[#404249] text-gray-100' : 'text-gray-400 hover:text-gray-200'"
+            class="flex-1 text-sm font-medium py-1.5 rounded-custom transition-colors"
+            :class="optimizeFor === 'motion' ? 'bg-white/10 text-white' : 'text-app-textSecondary hover:text-white'"
           >
             Más fluido
           </button>
           <button
             type="button"
             @click="optimizeFor = 'detail'"
-            class="flex-1 text-sm font-medium py-1.5 rounded-md transition-colors"
-            :class="optimizeFor === 'detail' ? 'bg-[#404249] text-gray-100' : 'text-gray-400 hover:text-gray-200'"
+            class="flex-1 text-sm font-medium py-1.5 rounded-custom transition-colors"
+            :class="optimizeFor === 'detail' ? 'bg-white/10 text-white' : 'text-app-textSecondary hover:text-white'"
           >
             Más nítido
           </button>
@@ -61,11 +61,11 @@
       </div>
 
       <!-- Avanzado -->
-      <div class="mb-4 border-t border-[#26272b] pt-3">
+      <div class="mb-4 hairline-t pt-3">
         <button
           type="button"
           @click="advancedOpen = !advancedOpen"
-          class="flex items-center gap-1.5 text-xs font-bold text-gray-400 hover:text-gray-200 uppercase tracking-widest transition-colors"
+          class="flex items-center gap-1.5 text-xs font-bold text-app-textSecondary hover:text-white uppercase tracking-widest transition-colors"
         >
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -80,10 +80,10 @@
         </button>
 
         <div v-if="advancedOpen" class="mt-3">
-          <label class="block text-xs text-gray-400 mb-1.5">Códec de video</label>
+          <label class="block text-xs text-app-textSecondary mb-1.5">Códec de video</label>
           <select
             v-model="codec"
-            class="w-full bg-[#1E1F22] text-gray-200 text-sm rounded-lg px-3 py-2 border border-transparent focus:border-indigo-500 outline-none"
+            class="w-full h-9 bg-app-sidebar hairline-t hairline-r hairline-b hairline-l text-app-textPrimary text-sm rounded-custom px-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-app-accent/60"
           >
             <option value="auto">Automático</option>
             <option value="vp9">VP9</option>
@@ -94,11 +94,11 @@
       </div>
     </div>
 
-    <footer class="bg-[#2B2D31] px-6 py-4 mt-2 flex justify-between items-center rounded-b-xl border-t border-[#1E1F22]">
+    <footer class="bg-black/20 hairline-t px-6 py-4 mt-2 flex justify-between items-center rounded-b-custom">
       <button
         type="button"
         @click="emit('close')"
-        class="text-gray-300 hover:text-white px-4 py-2 font-medium transition-colors"
+        class="text-app-textSecondary hover:text-white px-4 py-2 font-medium transition-colors"
       >
         Cancelar
       </button>
@@ -106,11 +106,11 @@
         <button
           type="button"
           @click="confirm"
-          class="bg-indigo-500 hover:bg-indigo-600 text-white px-6 py-2.5 rounded font-medium transition-colors"
+          class="bg-app-accent hover:bg-app-accentHover text-white px-6 py-2.5 rounded-custom font-medium transition-colors"
         >
           Compartir pantalla
         </button>
-        <p class="text-gray-500 text-[11px]">El audio del sistema se activa en el selector de Windows</p>
+        <p class="text-app-textMuted text-[11px]">El audio del sistema se activa en el selector de Windows</p>
       </div>
     </footer>
   </BaseModal>

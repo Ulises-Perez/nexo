@@ -1,112 +1,150 @@
 <template>
-  <div class="flex h-screen bg-gray-900 text-white font-sans overflow-hidden">
-    <!-- 1. Leftmost Sidebar (Servers/Communities List) -->
-    <nav class="w-[72px] h-full bg-[#141517] flex flex-col items-center py-3 gap-2 flex-shrink-0 z-20">
-      <!-- Nexo Home Button -->
-      <div 
-        @click="goHome"
-        class="nav-squircle w-12 h-12 bg-[#25262b] text-gray-400 flex items-center justify-center cursor-pointer transition-all duration-200 overflow-hidden"
-        :class="{ '!bg-indigo-500 !text-white shadow-lg shadow-indigo-500/25': !communityStore.activeCommunityId && !chatStore.activeDMUser }"
-      >
-        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" viewBox="0 0 20 20" fill="currentColor">
-          <path d="M10.707 2.293a1 1 0 00-1.414 0l-7 7a1 1 0 001.414 1.414L4 10.414V17a1 1 0 001 1h2a1 1 0 001-1v-2a1 1 0 011-1h2a1 1 0 011 1v2a1 1 0 001 1h2a1 1 0 001-1v-6.586l.293.293a1 1 0 001.414-1.414l-7-7z" />
-        </svg>
-      </div>
-
-      <div class="h-[2px] w-8 bg-white/[0.06] rounded-full mx-auto my-1"></div>
-
-      <!-- Community Icons -->
-      <div class="flex-1 overflow-y-auto w-full flex flex-col items-center gap-2 custom-scrollbar">
-        <div 
-          v-for="community in communityStore.communities" 
-          :key="community.id"
-          @click="selectCommunity(community.id)"
-          class="relative group w-full flex justify-center py-0.5"
-        >
-          <!-- Active Indicator (Pill) -->
-          <div class="absolute left-0 top-1/2 -translate-y-1/2 w-[4px] bg-white rounded-r-full transition-all duration-200"
-               :class="communityStore.activeCommunityId === community.id ? 'h-10' : 'h-0 group-hover:h-5'">
-          </div>
-
-          <!-- Punto de no leídos: visible solo si hay no leídos
-               y la comunidad no es la activa, para no chocar con la píldora activa. -->
-          <div
-            v-if="communityStore.activeCommunityId !== community.id && communityStore.getCommunityUnread(community.id) > 0"
-            class="absolute left-0 top-1/2 -translate-y-1/2 w-[8px] h-[8px] bg-white rounded-full shadow-lg"
-          ></div>
-
-          <!-- The Icon (Squircle) -->
-          <div 
-            class="nav-squircle w-12 h-12 bg-[#25262b] text-gray-400 flex items-center justify-center cursor-pointer transition-all duration-200 overflow-hidden font-bold text-lg"
-            :class="communityStore.activeCommunityId === community.id ? '!bg-indigo-500 !text-white shadow-lg shadow-indigo-500/25' : 'hover:!bg-indigo-500/80 hover:!text-white'"
-          >
-            <img v-if="community.iconUrl" :src="community.iconUrl" alt="Server Icon" class="w-full h-full object-cover">
-            <span v-else>{{ community.name.substring(0, 2).toUpperCase() }}</span>
-          </div>
-        </div>
-
-        <!-- Create Community (+) Button -->
-        <div 
-          @click="showCreateModal = true"
-          class="nav-squircle w-12 h-12 bg-[#25262b] text-emerald-500 flex items-center justify-center cursor-pointer transition-all duration-200 mt-2 flex-shrink-0 hover:!bg-emerald-500 hover:!text-white hover:shadow-lg hover:shadow-emerald-500/25"
-          title="Añadir un servidor"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
-          </svg>
-        </div>
-      </div>
-
-      <div class="h-[2px] w-8 bg-white/[0.06] rounded-full mx-auto my-1"></div>
-
-      <!-- User Profile Avatar (Bottom) -->
-      <div class="relative flex-shrink-0">
-        <div 
-          @click="showUserPanel = !showUserPanel"
-          class="nav-squircle w-12 h-12 cursor-pointer transition-all duration-200 overflow-hidden"
-          :class="showUserPanel ? 'ring-2 ring-indigo-500/50 shadow-lg shadow-indigo-500/20' : 'hover:ring-2 hover:ring-white/10'"
-        >
-          <UserAvatar 
-            :username="authStore.user?.username || ''" 
-            :avatarUrl="authStore.user?.avatarUrl"
-            :status="authStore.user?.status || 'offline'"
-            size="lg"
-            :showStatus="false"
-          />
-        </div>
-        <!-- Online indicator dot -->
-        <div 
-          class="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-[2.5px] border-[#141517]"
-          :class="authStore.user?.status === 'online' ? 'bg-emerald-400' : 'bg-gray-500'"
-        ></div>
-      </div>
-    </nav>
-
-    <!-- 2. Secondary Sidebar (Channels List) -->
-    <CommunitySidebar
-      :communities="communityStore.communities"
-      :activeCommunityId="communityStore.activeCommunityId"
-      :activeChannelId="communityStore.activeChannelId"
-      :currentUserId="authStore.user?.id"
-      @select-channel="selectChannel"
-      @generate-invite="generateAndCopyInvite"
-      @leave="handleLeaveCommunity"
-      @open-settings="openCommunitySettings"
-      @create-channel="openCreateChannel"
-      @create-category="openCreateCategory"
+  <div class="h-screen w-screen flex flex-col bg-app-surface text-app-textPrimary overflow-hidden">
+    <AppNavbar
+      @open-quick-switcher="onOpenQuickSwitcher"
+      @open-user-panel="showUserPanel = true"
     />
 
-    <!-- Main Chat Area -->
-    <div v-if="!communityStore.activeCommunityId && !chatStore.activeDMUser" class="flex-1 flex flex-col bg-[#202124] relative">
-      <FriendRequests v-if="chatStore.homeView === 'requests'" />
-      <HomeMain v-else />
+    <div class="flex-1 flex overflow-hidden min-h-0">
+      <SidebarRail
+        @select-home="onSidebarHome"
+        @select-community="onSidebarSelectCommunity"
+        @create="showCreateModal = true"
+      />
+
+      <AppSidebar>
+        <!-- Home: amigos, solicitudes y conversaciones -->
+        <template v-if="!activeCommunity">
+          <div :key="'home'" class="panel-settle space-y-1">
+            <h2 class="px-1.5 pb-1.5 text-[15px] font-semibold tracking-tight text-app-textPrimary">Inicio</h2>
+            <HomeSidebar @select-view="onSidebarView" />
+            <SidebarSection title="Mensajes directos">
+              <DMList />
+            </SidebarSection>
+          </div>
+        </template>
+
+        <!-- Comunidad: su encabezado con acciones, y su árbol de canales -->
+        <template v-else>
+          <div :key="activeCommunity.id" class="panel-settle space-y-1">
+            <div class="flex items-center gap-2.5 px-1.5 pb-2">
+              <UserAvatar
+                :username="activeCommunity.name"
+                :avatarUrl="activeCommunity.iconUrl"
+                size="xs"
+                :showStatus="false"
+              />
+              <div class="min-w-0 flex-1">
+                <h2 class="truncate text-[15px] font-semibold tracking-tight text-app-textPrimary">{{ activeCommunity.name }}</h2>
+                <p v-if="activeMemberCount" class="text-[11px] text-app-textMuted">
+                  {{ activeMemberCount }} {{ activeMemberCount === 1 ? 'miembro' : 'miembros' }}
+                </p>
+              </div>
+            <template v-if="focusedCommunity">
+              <button
+                type="button"
+                popovertarget="community-actions-menu"
+                class="community-actions-trigger shrink-0 w-7 h-7 flex items-center justify-center rounded-custom text-app-textSecondary hover:text-white hover:bg-white/[0.06] transition-colors focus-visible:ring-2 focus-visible:ring-app-accent/60"
+                title="Opciones de la comunidad"
+                aria-label="Opciones de la comunidad"
+                @keydown.esc="onCommunityActionsEscape"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <circle cx="12" cy="5" r="1.5" />
+                  <circle cx="12" cy="12" r="1.5" />
+                  <circle cx="12" cy="19" r="1.5" />
+                </svg>
+              </button>
+              <div
+                id="community-actions-menu"
+                popover="auto"
+                class="community-actions-panel menu-appear w-52 rounded-custom bg-app-elevated p-1.5 hairline-t hairline-r hairline-b hairline-l"
+                @keydown.esc="onCommunityActionsEscape"
+              >
+                <button
+                  v-if="canInviteFocused"
+                  type="button"
+                  class="w-full text-left px-2.5 py-2 rounded-custom text-[13px] text-app-accentText hover:bg-app-accentMuted transition-colors"
+                  @click="closeCommunityActionsMenu(); generateAndCopyInvite(focusedCommunity.id)"
+                >
+                  Invitar
+                </button>
+                <button
+                  v-if="canManageChannelsFocused"
+                  type="button"
+                  class="w-full text-left px-2.5 py-2 rounded-custom text-[13px] text-app-textSecondary hover:bg-white/[0.06] hover:text-white transition-colors"
+                  @click="closeCommunityActionsMenu(); openCreateChannel(focusedCommunity.id, '')"
+                >
+                  Crear canal
+                </button>
+                <button
+                  v-if="canManageChannelsFocused"
+                  type="button"
+                  class="w-full text-left px-2.5 py-2 rounded-custom text-[13px] text-app-textSecondary hover:bg-white/[0.06] hover:text-white transition-colors"
+                  @click="closeCommunityActionsMenu(); openCreateCategory(focusedCommunity.id)"
+                >
+                  Crear categoría
+                </button>
+                <button
+                  type="button"
+                  class="w-full text-left px-2.5 py-2 rounded-custom text-[13px] text-app-textSecondary hover:bg-white/[0.06] hover:text-white transition-colors"
+                  @click="closeCommunityActionsMenu(); openCommunitySettings(focusedCommunity.id)"
+                >
+                  Ajustes de la comunidad
+                </button>
+                <button
+                  v-if="focusedCommunity.ownerId !== authStore.user?.id"
+                  type="button"
+                  class="w-full text-left px-2.5 py-2 rounded-custom text-[13px] text-red-400 hover:bg-red-500/10 transition-colors"
+                  @click="closeCommunityActionsMenu(); handleLeaveCommunity(focusedCommunity.id, focusedCommunity.name)"
+                >
+                  Salir de la comunidad
+                </button>
+              </div>
+            </template>
+            </div>
+
+            <ChannelList
+              :categories="activeCommunity.categories"
+              :active-channel-id="communityStore.activeChannelId"
+              :community-id="activeCommunity.id"
+              @select-channel="selectChannel"
+              @create-channel="onCreateChannel({ communityId: activeCommunity.id, categoryId: $event })"
+            />
+          </div>
+        </template>
+      </AppSidebar>
+
+      <div class="flex-1 flex flex-col min-w-0 bg-app-surface overflow-hidden relative">
+        <div v-if="!communityStore.activeCommunityId && !chatStore.activeDMUser" class="flex-1 flex flex-col relative">
+          <FriendRequests v-if="chatStore.homeView === 'requests'" />
+          <HomeMain v-else />
+        </div>
+        <ChatArea v-else />
+      </div>
+
+      <!-- Right inspector: community members or a DM's user card. Opened via
+           ChatArea's header icon button, closed via the X inside the panel.
+           Never shown for Home. -->
+      <aside
+        v-if="inspectorOpen && (communityStore.activeCommunityId || chatStore.activeDMUser)"
+        class="w-[240px] min-w-[240px] max-w-[240px] bg-app-sidebar hairline-l flex flex-col z-20"
+      >
+        <MemberList v-if="communityStore.activeCommunityId && !chatStore.activeDMUser" :communityId="communityStore.activeCommunityId" />
+        <DMUserCard v-else-if="chatStore.activeDMUser" :user="chatStore.activeDMUser" />
+      </aside>
     </div>
 
-    <!-- Chat Area (DM or Channel) -->
-    <ChatArea v-else />
+    <!-- Quick Switcher (Ctrl+K / navbar trigger) -->
+    <QuickSwitcher
+      :show="showQuickSwitcher"
+      @close="showQuickSwitcher = false"
+      @select-community="onQuickSwitcherSelectCommunity"
+      @select-channel="onQuickSwitcherSelectChannel"
+    />
 
     <!-- User Panel Modal -->
-    <UserPanel 
+    <UserPanel
       :show="showUserPanel"
       @close="showUserPanel = false"
     />
@@ -157,19 +195,28 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
 import { useChatStore } from '../stores/chat';
-import { useCommunityStore } from '../stores/community';
+import { useCommunityStore, Permissions } from '../stores/community';
 import { useVoiceStore } from '../stores/voice';
 import { useScreenShareStore } from '../stores/screenShare';
 import type { Socket } from 'socket.io-client';
 import HomeMain from '../components/HomeMain.vue';
 import FriendRequests from '../components/FriendRequests.vue';
+import AppNavbar from '../components/AppNavbar.vue';
+import AppSidebar, { type SidebarTab } from '../components/AppSidebar.vue';
+import SidebarRail from '../components/SidebarRail.vue';
+import SidebarSection from '../components/SidebarSection.vue';
+import ChannelList from '../components/ChannelList.vue';
+import DMList from '../components/DMList.vue';
+import HomeSidebar from '../components/HomeSidebar.vue';
 import UserAvatar from '../components/UserAvatar.vue';
-import CommunitySidebar from '../components/CommunitySidebar.vue';
+import QuickSwitcher from '../components/QuickSwitcher.vue';
 import ChatArea from '../components/ChatArea.vue';
+import MemberList from '../components/MemberList.vue';
+import DMUserCard from '../components/DMUserCard.vue';
 import UserPanel from '../components/UserPanel.vue';
 import CreateCommunityModal from '../components/CreateCommunityModal.vue';
 import CreateChannelModal from '../components/CreateChannelModal.vue';
@@ -182,7 +229,9 @@ import ScreenShareSelfPreview from '../components/ScreenShareSelfPreview.vue';
 import { useUserSettingsStore } from '../stores/userSettings';
 import { dialog } from '../composables/useDialog';
 import { toast } from '../composables/useToast';
-import { hydrateCache, persistCache, NEXO_LAST_LOCATION_KEY } from '../composables/persistedCache';
+import { hydrateCache, persistCache, NEXO_LAST_LOCATION_KEY, SIDEBAR_TAB_KEY } from '../composables/persistedCache';
+import { useCommunitySwitcherState } from '../composables/communitySwitcher';
+import { useInspectorState } from '../composables/inspector';
 
 const authStore = useAuthStore();
 const chatStore = useChatStore();
@@ -194,6 +243,21 @@ const router = useRouter();
 
 const showCreateModal = ref(false);
 const showUserPanel = ref(false);
+const showQuickSwitcher = ref(false);
+const { inspectorOpen } = useInspectorState();
+
+const sidebarTab = ref<SidebarTab>('home');
+const communityBrowserResetKey = ref(0);
+const focusedCommunityId = ref('');
+
+const resetCommunityBrowser = () => {
+  communityBrowserResetKey.value += 1;
+};
+
+const showCommunitiesOverview = () => {
+  sidebarTab.value = 'communities';
+  resetCommunityBrowser();
+};
 
 // Registered on the socket's Manager (`socket.io`) in onMounted, removed in
 // onUnmounted — the Manager can outlive a single socket instance.
@@ -214,6 +278,10 @@ const settingsCommunity = computed(() =>
   communityStore.communities.find(c => c.id === settingsCommunityId.value) ?? null
 );
 
+const focusedCommunity = computed(() =>
+  communityStore.communities.find(c => c.id === focusedCommunityId.value) ?? null
+);
+
 const openCommunitySettings = (communityId: string) => {
   settingsCommunityId.value = communityId;
 };
@@ -225,6 +293,98 @@ const openCreateChannel = (communityId: string, categoryId: string) => {
 
 const openCreateCategory = (communityId: string) => {
   categoryModalCommunityId.value = communityId;
+};
+
+// Folded from the old CommunityHeader.vue: the focused-community row's menu,
+// now a native popover rendered inside CommunitySwitcher only while focused.
+const canInviteFocused = computed(() =>
+  focusedCommunityId.value ? communityStore.can(Permissions.CREATE_INVITES, focusedCommunityId.value) : false
+);
+const canManageChannelsFocused = computed(() =>
+  focusedCommunityId.value ? communityStore.can(Permissions.MANAGE_CHANNELS, focusedCommunityId.value) : false
+);
+const communityActionsMenu = () =>
+  document.getElementById('community-actions-menu') as (HTMLElement & { hidePopover?: () => void }) | null;
+
+const isCommunityActionsMenuOpen = () => communityActionsMenu()?.matches(':popover-open') === true;
+
+const closeCommunityActionsMenu = () => {
+  communityActionsMenu()?.hidePopover?.();
+};
+
+const onCommunityActionsEscape = (event: KeyboardEvent) => {
+  if (!isCommunityActionsMenuOpen()) return;
+  closeCommunityActionsMenu();
+  event.preventDefault();
+  event.stopPropagation();
+};
+
+const onOpenQuickSwitcher = () => {
+  showQuickSwitcher.value = true;
+};
+
+// A DM/community/channel selected from the quick switcher.
+const onQuickSwitcherSelectCommunity = async (communityId: string) => {
+  await selectCommunity(communityId);
+  showCommunitiesOverview();
+};
+
+const onQuickSwitcherSelectChannel = async (payload: { communityId: string; channelId: string }) => {
+  if (communityStore.activeCommunityId !== payload.communityId) {
+    chatStore.closeDM();
+    communityStore.setActiveCommunity(payload.communityId);
+    syncVoiceForCommunity(payload.communityId);
+  }
+  await selectChannel(payload.channelId);
+  showCommunitiesOverview();
+};
+
+// The sidebar's Canales section follows the *active* community (the one whose
+// channels the content column shows), not the picker's internal focus.
+const activeCommunity = computed(
+  () => communityStore.communities.find(community => community.id === communityStore.activeCommunityId) ?? null
+);
+
+// Real member count for the active community — shown in the panel header, and
+// hidden while it is still zero/unknown instead of claiming "0 miembros".
+const activeMemberCount = computed(() => communityStore.activeMembers?.length ?? 0);
+
+const onCreateChannel = (payload: { communityId: string; categoryId: string }) => {
+  openCreateChannel(payload.communityId, payload.categoryId);
+};
+
+// Global app shortcuts don't fire while the user is typing in a text field —
+// except the navbar's own quick-switcher trigger, which is a <button> (never
+// an input target), so it's unaffected by this guard.
+const isTypingTarget = (el: Element | null): boolean => {
+  if (!el) return false;
+  if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') return true;
+  return (el as HTMLElement).isContentEditable === true;
+};
+
+// Community switcher: pinned-community Ctrl/⌘+1..3 shortcuts, app-wide.
+const { pinnedIds, noteRecent } = useCommunitySwitcherState();
+const onGlobalKeydown = (e: KeyboardEvent) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    if (isTypingTarget(document.activeElement)) return;
+    e.preventDefault();
+    showQuickSwitcher.value = true;
+    return;
+  }
+
+  if (!e.ctrlKey && !e.metaKey) return;
+  const index = Number(e.key) - 1;
+  if (!(index >= 0 && index < 3)) return;
+  const communityId = pinnedIds.value[index];
+  if (!communityId) return;
+  e.preventDefault();
+  noteRecent(communityId);
+  void selectPinnedCommunity(communityId);
+};
+
+const selectPinnedCommunity = async (communityId: string) => {
+  await selectCommunity(communityId);
+  showCommunitiesOverview();
 };
 
 // Sincronizar el estado de voz de los canales de la comunidad activa
@@ -254,8 +414,71 @@ const goHome = () => {
   communityStore.setActiveChannel('');
 };
 
+// The Home surface rows (and the rail's Home tile) reuse that same cleanup.
+const onSidebarView = (view: 'friends' | 'requests') => {
+  goHome();
+  if (view === 'requests') chatStore.goToRequests();
+};
+
+const onSidebarHome = () => onSidebarView('friends');
+
+// Choosing a community from the rail also points the community actions menu at
+// it, so the header's permissions always describe what the panel is showing.
+const onSidebarSelectCommunity = (communityId: string) => {
+  focusedCommunityId.value = communityId;
+  selectCommunity(communityId);
+};
+
+watch(
+  () => communityStore.activeCommunityId,
+  (id) => {
+    if (id) focusedCommunityId.value = id;
+  }
+);
+
+// Selecting the "Inicio" tab replaces the old rail's dedicated home button:
+// it must also clear whatever community/DM was active so the content column
+// actually shows Home instead of staying on the last channel.
+watch(sidebarTab, (next, prev) => {
+  if (next === 'home' && prev !== 'home') goHome();
+});
+
+watch(focusedCommunityId, (id) => {
+  if (!id) closeCommunityActionsMenu();
+});
+watch(focusedCommunity, (community) => {
+  if (!community) closeCommunityActionsMenu();
+});
+
 const selectChannel = async (channelId: string) => {
-  if (communityStore.activeChannelId === channelId) return;
+  // Look up the channel before branching so an id that isn't in the active
+  // community's categories (stale click, race with a channel deletion) is a
+  // plain no-op instead of falling through into the text branch below.
+  const community = communityStore.communities.find(c => c.id === communityStore.activeCommunityId);
+  const channel = community?.categories.flatMap(cat => cat.channels).find(ch => ch.id === channelId);
+  if (!channel) return;
+
+  // Voice channel: just select it and join voice, no chat fetch. The text
+  // room stays joined in the background (chatStore.activeChannelId untouched)
+  // so unread counts keep working. Gate the join on the EFFECTIVE connection
+  // state (voiceStore.connectedChannelId), not on selection — selection alone
+  // can't tell "already connected" from "selected but disconnected/failed",
+  // which made rejoining after leaving voice (or retrying a failed join) a
+  // dead click. Selection itself is still set unconditionally, it's cheap.
+  if (channel.type === 'voice') {
+    communityStore.setActiveChannel(channelId);
+    if (voiceStore.connectedChannelId !== channelId) {
+      voiceStore.joinVoice(channelId);
+    }
+    return;
+  }
+
+  // Text channel: skip only when BOTH the selection and the actually-joined
+  // room already match this channel — selection alone isn't enough, since it
+  // can point at a voice channel while the joined text room lags behind
+  // (e.g. after chatStore.closeDM() clears chatStore.activeChannelId but
+  // leaves communityStore.activeChannelId untouched on return from a DM).
+  if (communityStore.activeChannelId === channelId && chatStore.activeChannelId === channelId) return;
 
   communityStore.setActiveChannel(channelId);
   // Join first so the active channel is set before fetch: on a cache hit the
@@ -294,6 +517,7 @@ const selectCommunity = async (communityId: string) => {
 const handleCommunityCreated = async (communityId: string) => {
   showCreateModal.value = false;
   await selectCommunity(communityId);
+  sidebarTab.value = 'communities';
 };
 
 const handleJoinByCode = (code: string) => {
@@ -365,6 +589,8 @@ const restoreLastLocation = (): boolean => {
 };
 
 onMounted(async () => {
+  window.addEventListener('keydown', onGlobalKeydown);
+
   // Socket first (and everything that binds to it) so the handshake and the
   // boot-critical HTTP fetches below run concurrently instead of serially.
   chatStore.connectSocket();
@@ -394,6 +620,16 @@ onMounted(async () => {
     communityStore.setActiveChannel('');
   }
 
+  // Derive the initial sidebar tab from what was just restored: an active
+  // community wins over the persisted tab, while DMs remain reachable from
+  // Inicio now that the dedicated Messages tab no longer exists.
+  const persistedSidebarTab = hydrateCache<string>(SIDEBAR_TAB_KEY, 1);
+  const restoredSidebarTab: SidebarTab = persistedSidebarTab === 'communities' ? 'communities' : 'home';
+  if (persistedSidebarTab !== 'home' && persistedSidebarTab !== 'communities') persistCache(SIDEBAR_TAB_KEY, 1, 'home');
+  sidebarTab.value = communityStore.activeCommunityId
+    ? 'communities'
+    : restoredSidebarTab;
+
   const tasks: Promise<unknown>[] = [communityStore.fetchCommunities(), chatStore.fetchDMConversations()];
   // `user` is cache-hydrated so the shell paints at once; still revalidate
   // /users/me every boot (profile edits from another device, token validity).
@@ -417,6 +653,7 @@ onMounted(async () => {
     communityStore.pendingCommunityId = '';
     if (communityStore.communities.some(c => c.id === pendingId)) {
       await selectCommunity(pendingId);
+      sidebarTab.value = 'communities';
     }
   } else if (communityStore.activeCommunityId) {
     // Restored location revalidated against the fresh list: fall back to
@@ -424,14 +661,14 @@ onMounted(async () => {
     const community = communityStore.communities.find(c => c.id === communityStore.activeCommunityId);
     const channelStillExists = community?.categories.some(cat => cat.channels.some(ch => ch.id === communityStore.activeChannelId));
     if (!community || !channelStillExists) {
-      chatStore.closeDM();
-      communityStore.setActiveCommunity('');
-      communityStore.setActiveChannel('');
+      // sidebarTab's watcher clears the active community/DM back to Home.
+      sidebarTab.value = 'home';
     }
   }
 });
 
 onUnmounted(() => {
+  window.removeEventListener('keydown', onGlobalKeydown);
   screenShareStore.unbindSocket();
   voiceStore.unbindSocket();
   if (handleVoiceReconnect && chatStore.socket) {
@@ -441,3 +678,30 @@ onUnmounted(() => {
   chatStore.disconnectSocket();
 });
 </script>
+
+<style scoped>
+/* Same anchor-positioning approach as CommunitySwitcher.vue: pin the "···"
+   menu under its trigger, with a fixed fallback where anchor positioning
+   isn't available. */
+.community-actions-trigger {
+  anchor-name: --community-actions-trigger;
+}
+
+.community-actions-panel {
+  position: fixed;
+  margin: 0;
+  top: 106px;
+  right: 12px;
+  left: auto;
+  bottom: auto;
+}
+
+@supports (anchor-name: --a) {
+  .community-actions-panel {
+    position-anchor: --community-actions-trigger;
+    top: calc(anchor(bottom) + 6px);
+    right: anchor(right);
+    left: auto;
+  }
+}
+</style>

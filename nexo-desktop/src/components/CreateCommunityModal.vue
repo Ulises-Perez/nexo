@@ -3,7 +3,7 @@
   <BaseModal
     :show="show"
     width="440px"
-    panel-class="bg-[#313338] rounded-xl flex flex-col"
+    panel-class="bg-app-elevated rounded-custom hairline-t hairline-r hairline-b hairline-l flex flex-col"
     :title="mode === 'create' ? 'Crea tu servidor' : 'Unirse a un servidor'"
     :subtitle="mode === 'create'
       ? 'Tu servidor es donde te reúnes con tus amigos. Crea el tuyo y empieza a hablar.'
@@ -14,16 +14,16 @@
         <button
           type="button"
           @click="mode = 'create'"
-          class="flex-1 py-2 rounded text-sm font-medium transition-colors"
-          :class="mode === 'create' ? 'bg-indigo-500 text-white' : 'bg-[#1E1F22] text-gray-400 hover:text-white'"
+          class="flex-1 py-2 rounded-custom text-sm font-medium transition-colors"
+          :class="mode === 'create' ? 'bg-app-accent text-white' : 'bg-app-sidebar text-app-textSecondary hover:text-white'"
         >
           Crear
         </button>
         <button
           type="button"
           @click="mode = 'join'"
-          class="flex-1 py-2 rounded text-sm font-medium transition-colors"
-          :class="mode === 'join' ? 'bg-indigo-500 text-white' : 'bg-[#1E1F22] text-gray-400 hover:text-white'"
+          class="flex-1 py-2 rounded-custom text-sm font-medium transition-colors"
+          :class="mode === 'join' ? 'bg-app-accent text-white' : 'bg-app-sidebar text-app-textSecondary hover:text-white'"
         >
           Unirse
         </button>
@@ -31,38 +31,38 @@
 
       <form v-if="mode === 'create'" @submit.prevent="handleSubmit" class="px-6 flex flex-col">
         <div class="mb-4">
-          <label class="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">Icono del Servidor (URL)</label>
+          <label class="block text-xs font-bold text-app-textSecondary uppercase tracking-widest mb-2">Icono del Servidor (URL)</label>
           <input
             type="text"
             v-model="localIcon"
             placeholder="https://ejemplo.com/icono.png"
-            class="w-full bg-[#1E1F22] text-gray-200 rounded p-2.5 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            class="w-full h-9 bg-app-sidebar hairline-t hairline-r hairline-b hairline-l text-app-textPrimary rounded-custom px-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-app-accent/60"
           />
         </div>
 
         <div class="mb-6">
-          <label class="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">Nombre del Servidor <span class="text-red-500">*</span></label>
+          <label class="block text-xs font-bold text-app-textSecondary uppercase tracking-widest mb-2">Nombre del Servidor <span class="text-red-500">*</span></label>
           <input
             type="text"
             v-model="localName"
             required
             placeholder="El servidor de Juan"
-            class="w-full bg-[#1E1F22] text-gray-200 rounded p-2.5 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            class="w-full h-9 bg-app-sidebar hairline-t hairline-r hairline-b hairline-l text-app-textPrimary rounded-custom px-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-app-accent/60"
           />
         </div>
 
-        <footer class="bg-[#2B2D31] -mx-6 px-6 py-4 mt-auto flex justify-between items-center rounded-b-xl border-t border-[#1E1F22] shadow-[0_-1px_0_rgba(0,0,0,0.2)]">
+        <footer class="bg-black/20 hairline-t -mx-6 px-6 py-4 mt-auto flex justify-between items-center rounded-b-custom">
           <button
             type="button"
             @click="$emit('cancel')"
-            class="text-gray-300 hover:text-white px-4 py-2 font-medium transition-colors"
+            class="text-app-textSecondary hover:text-white px-4 py-2 font-medium transition-colors"
           >
             Atrás
           </button>
           <button
             type="submit"
             :disabled="!localName.trim() || isLoading"
-            class="bg-indigo-500 hover:bg-indigo-600 text-white px-6 py-2.5 rounded font-medium transition-colors disabled:opacity-50"
+            class="bg-app-accent hover:bg-app-accentHover text-white px-6 py-2.5 rounded-custom font-medium transition-colors disabled:opacity-50"
           >
             {{ isLoading ? 'Creando...' : 'Crear' }}
           </button>
@@ -71,28 +71,28 @@
 
       <form v-else @submit.prevent="handleJoinSubmit" class="px-6 flex flex-col">
         <div class="mb-6">
-          <label class="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">Código de invitación <span class="text-red-500">*</span></label>
+          <label class="block text-xs font-bold text-app-textSecondary uppercase tracking-widest mb-2">Código de invitación <span class="text-red-500">*</span></label>
           <input
             type="text"
             v-model="joinCode"
             required
             placeholder="Ej: 6JVGTO"
-            class="w-full bg-[#1E1F22] text-gray-200 rounded p-2.5 focus:outline-none focus:ring-1 focus:ring-indigo-500 uppercase"
+            class="w-full h-9 bg-app-sidebar hairline-t hairline-r hairline-b hairline-l text-app-textPrimary rounded-custom px-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-app-accent/60 uppercase"
           />
         </div>
 
-        <footer class="bg-[#2B2D31] -mx-6 px-6 py-4 mt-auto flex justify-between items-center rounded-b-xl border-t border-[#1E1F22] shadow-[0_-1px_0_rgba(0,0,0,0.2)]">
+        <footer class="bg-black/20 hairline-t -mx-6 px-6 py-4 mt-auto flex justify-between items-center rounded-b-custom">
           <button
             type="button"
             @click="$emit('cancel')"
-            class="text-gray-300 hover:text-white px-4 py-2 font-medium transition-colors"
+            class="text-app-textSecondary hover:text-white px-4 py-2 font-medium transition-colors"
           >
             Atrás
           </button>
           <button
             type="submit"
             :disabled="!joinCode.trim()"
-            class="bg-indigo-500 hover:bg-indigo-600 text-white px-6 py-2.5 rounded font-medium transition-colors disabled:opacity-50"
+            class="bg-app-accent hover:bg-app-accentHover text-white px-6 py-2.5 rounded-custom font-medium transition-colors disabled:opacity-50"
           >
             Unirse
           </button>

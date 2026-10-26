@@ -1,7 +1,7 @@
 import { computed, toValue, type MaybeRefOrGetter } from 'vue';
 
-// Dark card/modal surface the accent-tinted text usually sits on.
-const DEFAULT_SURFACE = '#1e1f23';
+// Dark card/modal surface the accent-tinted text usually sits on (app.elevated).
+const DEFAULT_SURFACE = '#1a1e24';
 // Fallback name color when the accent is too low-contrast against the surface.
 const DEFAULT_NAME_COLOR = '#ffffff';
 // Minimum WCAG contrast ratio for the accent to be used as readable text.
@@ -45,7 +45,7 @@ function contrastRatio(a: RGB, b: RGB): number {
     return (lighter + 0.05) / (darker + 0.05);
 }
 
-const SURFACE_RGB = parseHex(DEFAULT_SURFACE) ?? { r: 30, g: 31, b: 35 };
+const SURFACE_RGB = parseHex(DEFAULT_SURFACE) ?? { r: 26, g: 30, b: 36 };
 
 /**
  * Guards user-chosen accent colors against unreadable combinations.
@@ -73,8 +73,8 @@ export function useReadableAccent(accent: MaybeRefOrGetter<string | null | undef
     const accentButtonStyle = computed(() => {
         const rgb = accentRgb.value;
         if (!rgb) {
-            // Default brand indigo with white label.
-            return { backgroundColor: '#4f46e5', color: '#ffffff' };
+            // Default brand accent (app.accent) with white label.
+            return { backgroundColor: '#6366f1', color: '#ffffff' };
         }
         // Pick the label color that contrasts best with the accent background.
         const labelColor = relativeLuminance(rgb) > 0.45 ? '#111111' : '#ffffff';

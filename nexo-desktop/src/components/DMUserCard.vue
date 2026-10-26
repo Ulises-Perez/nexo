@@ -1,39 +1,48 @@
 <template>
-  <aside class="w-60 bg-[#1a1b1e] border-l border-white/[0.04] flex-shrink-0 overflow-y-auto custom-scrollbar h-full flex flex-col">
+  <div class="h-full overflow-y-auto flex flex-col">
     <!-- Banner, a todo el ancho del panel -->
-    <div class="h-28 relative flex-shrink-0" :style="{ background: bannerStyle }">
-      <div class="absolute inset-0 bg-gradient-to-t from-[#1a1b1e] via-[#1a1b1e]/10 to-transparent"></div>
+    <div class="h-24 relative flex-shrink-0" :style="{ background: bannerStyle }">
+      <div class="absolute inset-0 bg-gradient-to-t from-app-sidebar via-app-sidebar/10 to-transparent"></div>
+      <button
+        type="button"
+        class="absolute top-2 right-2 z-10 w-7 h-7 flex items-center justify-center rounded-full bg-black/20 hover:bg-black/40 text-white transition-colors"
+        title="Cerrar"
+        aria-label="Cerrar"
+        @click="setInspectorOpen(false)"
+      >
+        <IconClose class="h-3.5 w-3.5" />
+      </button>
     </div>
 
     <!-- Avatar con anillo, solapando el banner -->
-    <div class="px-4 -mt-11 relative z-10">
-      <div class="inline-block rounded-full p-[5px] bg-[#1a1b1e]">
+    <div class="px-4 -mt-9 relative z-10">
+      <div class="inline-block rounded-full p-[5px] bg-app-sidebar">
         <UserAvatar
           :username="displayUser.username"
           :avatarUrl="displayUser.avatarUrl"
           :status="displayUser.status"
-          size="xl"
+          size="lg"
           :showStatus="true"
-          statusBorderColor="#1a1b1e"
+          statusBorderColor="#1a1715"
         />
       </div>
     </div>
 
     <!-- Identidad -->
     <div class="px-4 mt-2.5">
-      <h4 class="text-[18px] font-bold truncate leading-tight" :style="nameStyle">{{ displayUser.username }}</h4>
-      <p class="text-[13px] text-gray-500 flex items-center">
-        <span class="min-w-0 truncate">{{ displayUser.username }}<span class="text-gray-600">#{{ props.user.tag }}</span></span>
+      <h4 class="text-[16px] font-bold truncate leading-tight" :style="nameStyle">{{ displayUser.username }}</h4>
+      <p class="text-[12px] text-app-textMuted flex items-center">
+        <span class="min-w-0 truncate">{{ displayUser.username }}<span class="font-mono">#{{ props.user.tag }}</span></span>
       </p>
-      <p v-if="customStatus" class="text-[13px] text-gray-300 truncate mt-0.5">{{ customStatus }}</p>
-      <p v-if="pronouns" class="text-[12px] text-gray-500 truncate mt-0.5">{{ pronouns }}</p>
+      <p v-if="customStatus" class="text-[12.5px] text-app-textSecondary truncate mt-0.5">{{ customStatus }}</p>
+      <p v-if="pronouns" class="text-[11.5px] text-app-textMuted truncate mt-0.5">{{ pronouns }}</p>
     </div>
 
     <div class="h-px bg-white/[0.06] mx-4 my-3.5"></div>
 
     <!-- Estado -->
-    <div class="px-4 flex items-center gap-2 text-[12px] text-gray-300">
-      <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" :class="displayUser.status === 'online' ? 'bg-emerald-400' : 'bg-gray-500'"></span>
+    <div class="px-4 flex items-center gap-2 text-[12px] text-app-textSecondary">
+      <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" :class="displayUser.status === 'online' ? 'bg-emerald-400' : 'bg-app-textMuted'"></span>
       <span class="font-medium">{{ displayUser.status === 'online' ? 'En línea' : 'Desconectado' }}</span>
     </div>
 
@@ -41,38 +50,38 @@
     <template v-if="bio">
       <div class="h-px bg-white/[0.06] mx-4 my-3.5"></div>
       <div class="px-4">
-        <p class="text-[11px] font-bold text-gray-500 uppercase tracking-widest mb-1.5">Bio</p>
-        <p class="text-[13px] text-gray-300 whitespace-pre-wrap break-words leading-relaxed">{{ bio }}</p>
+        <p class="text-[10px] font-mono uppercase tracking-widest text-app-textMuted mb-1.5">Bio</p>
+        <p class="text-[12.5px] text-app-textSecondary whitespace-pre-wrap break-words leading-relaxed">{{ bio }}</p>
       </div>
     </template>
 
     <div class="h-px bg-white/[0.06] mx-4 my-3.5"></div>
 
     <!-- Miembro desde -->
-    <div class="px-4 flex items-center gap-2.5 text-gray-400">
+    <div class="px-4 flex items-center gap-2.5 text-app-textMuted">
       <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
       </svg>
-      <span class="text-[13px] text-gray-300 truncate">Miembro desde {{ memberSince }}</span>
+      <span class="text-[12.5px] text-app-textSecondary truncate">Miembro desde {{ memberSince }}</span>
     </div>
 
     <div class="h-px bg-white/[0.06] mx-4 my-3.5"></div>
 
     <!-- Servidores / amigos en común -->
     <div v-for="section in mutualSections" :key="props.user.id + section.label" class="px-2.5">
-      <div v-if="isLoadingExtra" class="h-8 mx-1.5 rounded-lg bg-white/[0.03] animate-pulse"></div>
+      <div v-if="isLoadingExtra" class="h-8 mx-1.5 rounded-custom bg-white/[0.03] animate-pulse"></div>
       <details v-else class="mutual-section">
         <summary
-          class="w-full flex items-center justify-between px-1.5 py-2 rounded-lg transition-colors list-none"
+          class="w-full flex items-center justify-between px-1.5 py-2 rounded-custom transition-colors list-none"
           :class="section.list.length > 0 ? 'cursor-pointer hover:bg-white/[0.04]' : 'cursor-default'"
         >
-          <span class="text-[12px] font-semibold text-gray-300">
+          <span class="text-[11.5px] font-semibold text-app-textSecondary">
             {{ section.list.length > 0 ? `${section.label} — ${section.list.length}` : `Sin ${section.label.toLowerCase()}` }}
           </span>
           <svg
             v-if="section.list.length > 0"
             xmlns="http://www.w3.org/2000/svg"
-            class="h-4 w-4 text-gray-500 transition-transform"
+            class="h-4 w-4 text-app-textMuted transition-transform"
             fill="none" viewBox="0 0 24 24" stroke="currentColor"
           >
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
@@ -83,13 +92,13 @@
             <div
               v-for="c in (section.list as DMProfileExtra['mutualCommunities'])"
               :key="c.id"
-              class="flex items-center gap-2.5 px-1.5 py-1.5 rounded-lg hover:bg-white/[0.04] transition-colors"
+              class="flex items-center gap-2.5 px-1.5 py-1.5 rounded-custom hover:bg-white/[0.04] transition-colors"
             >
-              <div class="w-7 h-7 rounded-lg overflow-hidden flex-shrink-0 bg-[#141518] flex items-center justify-center">
+              <div class="w-7 h-7 rounded-custom overflow-hidden flex-shrink-0 bg-black/30 flex items-center justify-center">
                 <img v-if="c.iconUrl" :src="c.iconUrl" :alt="c.name" class="w-full h-full object-cover" />
-                <span v-else class="text-[12px] font-bold text-gray-400">{{ c.name.charAt(0).toUpperCase() }}</span>
+                <span v-else class="text-[12px] font-bold text-app-textMuted">{{ c.name.charAt(0).toUpperCase() }}</span>
               </div>
-              <span class="text-[13px] text-gray-300 truncate">{{ c.name }}</span>
+              <span class="text-[12.5px] text-app-textSecondary truncate">{{ c.name }}</span>
             </div>
           </template>
           <template v-else>
@@ -97,10 +106,10 @@
               v-for="f in (section.list as DMProfileExtra['mutualFriends'])"
               :key="f.id"
               @click="profileStore.open(f.id)"
-              class="w-full flex items-center gap-2.5 px-1.5 py-1.5 rounded-lg hover:bg-white/[0.04] transition-colors text-left"
+              class="w-full flex items-center gap-2.5 px-1.5 py-1.5 rounded-custom hover:bg-white/[0.04] transition-colors text-left focus-visible:ring-2 focus-visible:ring-app-accent/60"
             >
               <UserAvatar :username="f.username" :avatarUrl="f.avatarUrl" :status="f.status" size="xs" :showStatus="true" />
-              <span class="text-[13px] text-gray-300 truncate">{{ f.username }}</span>
+              <span class="text-[12.5px] text-app-textSecondary truncate">{{ f.username }}</span>
             </button>
           </template>
         </div>
@@ -113,7 +122,7 @@
     <div class="px-4 mt-1 mb-4">
       <button
         @click="openProfile"
-        class="w-full flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white text-[13px] font-semibold py-2.5 rounded-xl transition-colors duration-200 shadow-sm shadow-indigo-500/20"
+        class="w-full flex items-center justify-center gap-2 bg-app-accent hover:bg-app-accentHover text-white text-[12.5px] font-semibold py-2.5 rounded-custom transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-app-accent/60"
       >
         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
@@ -121,7 +130,7 @@
         Ver perfil completo
       </button>
     </div>
-  </aside>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -134,7 +143,9 @@ import { useReadableAccent } from '../composables/useReadableAccent';
 import { loadDMProfileExtra, getDMProfileExtra, isDMProfileExtraLoading } from '../composables/dmProfileCache';
 import type { DMProfileExtra } from '../composables/dmProfileCache';
 import { formatLongDate } from '../composables/messageFormat';
+import { useInspectorState } from '../composables/inspector';
 import UserAvatar from './UserAvatar.vue';
+import IconClose from './ui/IconClose.vue';
 
 const props = defineProps<{
   user: DMFriend;
@@ -142,6 +153,7 @@ const props = defineProps<{
 
 const profileStore = useUserProfileStore();
 const chatStore = useChatStore();
+const { setInspectorOpen } = useInspectorState();
 
 // El DM activo del store recibe parches en vivo (user_updated). Si coincide con
 // este usuario, sus campos enriquecidos tienen prioridad para refrescar al vuelo.

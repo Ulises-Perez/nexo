@@ -14,6 +14,10 @@ export const NEXO_CACHE_COMMUNITIES_KEY = 'nexo_cache_communities_v1';
 export const NEXO_CACHE_DM_CONVERSATIONS_KEY = 'nexo_cache_dm_conversations_v1';
 export const NEXO_CACHE_ME_KEY = 'nexo_cache_me_v1';
 export const NEXO_LAST_LOCATION_KEY = 'nexo_last_location_v1';
+export const SIDEBAR_TAB_KEY = 'nexo_sidebar_tab_v1';
+export const PINNED_COMMUNITIES_KEY = 'nexo_pinned_communities_v1';
+export const RECENT_COMMUNITIES_KEY = 'nexo_recent_communities_v1';
+export const INSPECTOR_OPEN_KEY = 'nexo_inspector_open_v1';
 
 export const hydrateCache = <T>(key: string, version: number): T | null => {
     try {

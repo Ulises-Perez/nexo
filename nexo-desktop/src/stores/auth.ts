@@ -1,6 +1,8 @@
 import { defineStore } from 'pinia';
 import { ref, watch } from 'vue';
+import axios from 'axios';
 import api from '../api/axios';
+import router from '../router';
 import { resetSessionState } from '../composables/useSessionReset';
 import { hydrateCache, persistCache, clearPersistedCache, NEXO_CACHE_ME_KEY } from '../composables/persistedCache';
 
@@ -78,10 +80,31 @@ export const useAuthStore = defineStore('auth', () => {
             user.value = response.data;
         } catch (error) {
             // A 401 is already handled by the axios interceptor (logout +
-            // redirect). Anything else (offline, timeout, 5xx) must keep the
-            // cached session so the app stays usable from local data.
+            // redirect). A 404 means the token's user no longer exists, so the
+            // session is dead too. Anything else (offline, timeout, 5xx) must
+            // keep the cached session so the app stays usable from local data.
             console.error('Error fetching user', error);
+            if (axios.isAxiosError(error) && error.response?.status === 404) {
+                logout();
+                router.push('/login');
+            }
         }
+    };
+
+    // Only the API can say "wrong credentials". A network failure, a timeout or
+    // a 5xx gateway response must not be reported as one: naming the real
+    // problem is the difference between "my password is wrong" and "the server
+    // is not answering". The fallback stays for a 4xx the API answered with no
+    // body of its own.
+    const describeAuthError = (error: any, fallback: string): string => {
+        if (!error?.response) {
+            return 'No se pudo conectar con el servidor de Nexo. Revisá tu conexión o que la API esté en línea.';
+        }
+        const serverMessage = error.response.data?.error;
+        if (typeof serverMessage === 'string' && serverMessage.trim()) return serverMessage;
+        if (error.response.status === 429) return 'Demasiados intentos seguidos. Esperá unos segundos y volvé a intentar.';
+        if (error.response.status >= 500) return 'El servidor de Nexo falló al responder. Probá de nuevo en unos segundos.';
+        return fallback;
     };
 
     // Logs in, stores the token and hydrates `user` — exactly what
@@ -93,7 +116,7 @@ export const useAuthStore = defineStore('auth', () => {
             await fetchUser();
             return { ok: true };
         } catch (error: any) {
-            return { ok: false, error: error.response?.data?.error || 'Error al iniciar sesión' };
+            return { ok: false, error: describeAuthError(error, 'No se pudo iniciar sesión con esas credenciales.') };
         }
     };
 
@@ -103,7 +126,7 @@ export const useAuthStore = defineStore('auth', () => {
             await api.post('/auth/register', data);
             return login(data.email, data.password);
         } catch (error: any) {
-            return { ok: false, error: error.response?.data?.error || 'Error al registrar usuario' };
+            return { ok: false, error: describeAuthError(error, 'No se pudo crear la cuenta con esos datos.') };
         }
     };
 

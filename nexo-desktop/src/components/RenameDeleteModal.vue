@@ -2,39 +2,39 @@
   <BaseModal
     :show="show"
     width="480px"
-    panel-class="bg-[#313338] rounded-xl flex flex-col"
+    panel-class="bg-app-elevated rounded-custom hairline-t hairline-r hairline-b hairline-l flex flex-col"
     :title="title"
     :subtitle="subtitle"
     @close="$emit('close')"
   >
-    <div class="flex-1 overflow-y-auto p-6 custom-scrollbar">
+    <div class="flex-1 overflow-y-auto p-6">
       <div class="mb-6 max-w-md">
-        <label class="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">{{ nameLabel }}</label>
+        <label class="block text-xs font-bold text-app-textSecondary uppercase tracking-widest mb-2">{{ nameLabel }}</label>
         <input
           type="text"
           v-model="localName"
           maxlength="50"
-          class="w-full bg-[#1E1F22] text-gray-200 rounded p-2.5 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+          class="w-full h-9 bg-app-sidebar hairline-t hairline-r hairline-b hairline-l text-app-textPrimary rounded-custom px-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-app-accent/60"
         />
-        <p v-if="hint" class="text-[11px] text-gray-500 mt-1">{{ hint }}</p>
+        <p v-if="hint" class="text-[11px] text-app-textMuted mt-1">{{ hint }}</p>
       </div>
 
       <button
         @click="$emit('save', localName)"
         :disabled="!localName.trim() || saving"
-        class="bg-indigo-500 hover:bg-indigo-600 text-white px-5 py-2 rounded font-medium transition-colors disabled:opacity-50"
+        class="bg-app-accent hover:bg-app-accentHover text-white px-5 py-2 rounded-custom font-medium transition-colors disabled:opacity-50"
       >
         {{ saving ? 'Guardando...' : 'Guardar cambios' }}
       </button>
 
       <!-- Zona de peligro -->
-      <div class="mt-10 border border-red-500/30 rounded-lg p-4 max-w-md">
+      <div class="mt-10 border border-red-500/30 rounded-custom p-4 max-w-md">
         <h3 class="text-sm font-bold text-red-400 mb-1">Zona de peligro</h3>
-        <p class="text-xs text-gray-500 mb-3">{{ deleteWarning }}</p>
+        <p class="text-xs text-app-textSecondary mb-3">{{ deleteWarning }}</p>
         <button
           @click="$emit('delete')"
           :disabled="deleting"
-          class="bg-red-500/10 border border-red-500/40 text-red-400 hover:bg-red-500 hover:text-white px-4 py-2 rounded font-medium text-sm transition-colors disabled:opacity-50"
+          class="bg-red-500/10 border border-red-500/40 text-red-400 hover:bg-red-500/20 px-4 py-2 rounded-custom font-medium text-sm transition-colors disabled:opacity-50"
         >
           {{ deleting ? 'Eliminando...' : deleteLabel }}
         </button>

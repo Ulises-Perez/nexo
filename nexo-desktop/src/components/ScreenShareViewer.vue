@@ -1,7 +1,7 @@
 <template>
   <div v-if="screenShareStore.activeViewer" ref="containerEl" class="fixed inset-0 bg-black z-40 flex flex-col">
     <header class="absolute top-0 left-0 right-0 z-10 flex items-center justify-between px-6 py-4 bg-gradient-to-b from-black/70 to-transparent">
-      <p class="text-gray-200 font-medium text-[14px]">
+      <p class="text-app-textPrimary font-medium text-[14px]">
         Viendo la pantalla de <span class="font-semibold">{{ screenShareStore.activeViewer.username }}</span>
       </p>
       <div class="flex items-center gap-2">
@@ -9,7 +9,7 @@
         <button
           v-if="screenShareStore.watchHasAudio"
           @click="toggleMute"
-          class="text-gray-300 hover:text-white bg-white/[0.08] hover:bg-white/[0.14] p-2.5 rounded-lg transition-colors"
+          class="text-app-textSecondary hover:text-white bg-white/[0.08] hover:bg-white/[0.14] p-2.5 rounded-custom transition-colors"
           :title="isMuted ? 'Activar sonido' : 'Silenciar'"
         >
           <svg v-if="!isMuted" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -23,7 +23,7 @@
         <!-- Estadísticas -->
         <button
           @click="showStats = !showStats"
-          class="relative text-gray-300 hover:text-white bg-white/[0.08] hover:bg-white/[0.14] p-2.5 rounded-lg transition-colors"
+          class="relative text-app-textSecondary hover:text-white bg-white/[0.08] hover:bg-white/[0.14] p-2.5 rounded-custom transition-colors"
           title="Estadísticas de la transmisión"
         >
           <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -32,30 +32,30 @@
 
           <div
             v-if="showStats && screenShareStore.watchStats"
-            class="absolute top-full right-0 mt-2 w-56 bg-[#1a1b1e] border border-white/[0.08] rounded-lg shadow-2xl p-3 text-left cursor-default"
+            class="absolute top-full right-0 mt-2 w-56 bg-app-elevated shadow-[inset_0_0_0_1px_rgba(255,241,226,0.07)] rounded-custom p-3 text-left cursor-default"
             @click.stop
           >
             <dl class="grid grid-cols-2 gap-x-2 gap-y-1 text-[11px]">
-              <dt class="text-gray-500">Resolución</dt>
-              <dd class="text-gray-200 text-right">
+              <dt class="text-app-textMuted">Resolución</dt>
+              <dd class="text-app-textPrimary text-right">
                 {{ screenShareStore.watchStats.width != null && screenShareStore.watchStats.height != null
                   ? `${screenShareStore.watchStats.width}×${screenShareStore.watchStats.height}`
                   : '—' }}
               </dd>
-              <dt class="text-gray-500">FPS</dt>
-              <dd class="text-gray-200 text-right">{{ screenShareStore.watchStats.fps ?? '—' }}</dd>
-              <dt class="text-gray-500">Códec</dt>
-              <dd class="text-gray-200 text-right">{{ screenShareStore.watchStats.codec ?? '—' }}</dd>
-              <dt class="text-gray-500">Bitrate</dt>
-              <dd class="text-gray-200 text-right">
+              <dt class="text-app-textMuted">FPS</dt>
+              <dd class="text-app-textPrimary text-right">{{ screenShareStore.watchStats.fps ?? '—' }}</dd>
+              <dt class="text-app-textMuted">Códec</dt>
+              <dd class="text-app-textPrimary text-right">{{ screenShareStore.watchStats.codec ?? '—' }}</dd>
+              <dt class="text-app-textMuted">Bitrate</dt>
+              <dd class="text-app-textPrimary text-right">
                 {{ screenShareStore.watchStats.bitrateKbps != null ? `${screenShareStore.watchStats.bitrateKbps} kbps` : '—' }}
               </dd>
-              <dt class="text-gray-500">RTT</dt>
-              <dd class="text-gray-200 text-right">
+              <dt class="text-app-textMuted">RTT</dt>
+              <dd class="text-app-textPrimary text-right">
                 {{ screenShareStore.watchStats.rttMs != null ? `${screenShareStore.watchStats.rttMs} ms` : '—' }}
               </dd>
-              <dt class="text-gray-500">Pérdida</dt>
-              <dd class="text-gray-200 text-right">
+              <dt class="text-app-textMuted">Pérdida</dt>
+              <dd class="text-app-textPrimary text-right">
                 {{ screenShareStore.watchStats.packetLossPct != null ? `${screenShareStore.watchStats.packetLossPct}%` : '—' }}
               </dd>
             </dl>
@@ -64,7 +64,7 @@
 
         <button
           @click="toggleFullscreen"
-          class="text-gray-300 hover:text-white bg-white/[0.08] hover:bg-white/[0.14] p-2.5 rounded-lg transition-colors"
+          class="text-app-textSecondary hover:text-white bg-white/[0.08] hover:bg-white/[0.14] p-2.5 rounded-custom transition-colors"
           :title="isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'"
         >
           <svg v-if="!isFullscreen" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -76,7 +76,7 @@
         </button>
         <button
           @click="close"
-          class="text-gray-300 hover:text-white bg-white/[0.08] hover:bg-white/[0.14] px-4 py-2 rounded-lg font-medium transition-colors text-[13px]"
+          class="text-app-textSecondary hover:text-white bg-white/[0.08] hover:bg-white/[0.14] px-4 py-2 rounded-custom font-medium transition-colors text-[13px]"
         >
           Dejar de ver
         </button>
@@ -85,16 +85,16 @@
 
     <!-- Conectando -->
     <div v-if="screenShareStore.watchState === 'connecting'" class="flex-1 flex flex-col items-center justify-center gap-3">
-      <div class="w-8 h-8 border-2 border-white/10 border-t-indigo-400 rounded-full animate-spin"></div>
-      <p class="text-gray-400 text-[13px]">Conectando con la transmisión de {{ screenShareStore.activeViewer.username }}…</p>
+      <div class="w-8 h-8 border-2 border-white/10 border-t-app-accent rounded-full animate-spin"></div>
+      <p class="text-app-textSecondary text-[13px]">Conectando con la transmisión de {{ screenShareStore.activeViewer.username }}…</p>
     </div>
 
     <!-- Error -->
     <div v-else-if="screenShareStore.watchState === 'failed'" class="flex-1 flex flex-col items-center justify-center gap-3 px-6 text-center">
-      <p class="text-gray-300 text-[14px] font-medium">No se pudo conectar. Generalmente es un problema de red o NAT.</p>
+      <p class="text-app-textPrimary text-[14px] font-medium">No se pudo conectar. Generalmente es un problema de red o NAT.</p>
       <button
         @click="retry"
-        class="bg-indigo-500 hover:bg-indigo-600 text-white px-5 py-2 rounded-lg font-medium transition-colors text-[13px]"
+        class="bg-app-accent hover:bg-app-accentHover text-white px-5 py-2 rounded-custom font-medium transition-colors text-[13px]"
       >
         Reintentar
       </button>
@@ -102,7 +102,7 @@
 
     <!-- Sala llena -->
     <div v-else-if="screenShareStore.watchState === 'full'" class="flex-1 flex flex-col items-center justify-center gap-3 px-6 text-center">
-      <p class="text-gray-300 text-[14px] font-medium">{{ fullMessage }}</p>
+      <p class="text-app-textPrimary text-[14px] font-medium">{{ fullMessage }}</p>
     </div>
 
     <!-- Transmisión terminada -->
@@ -111,7 +111,7 @@
       @click="close"
       class="flex-1 flex flex-col items-center justify-center gap-3 cursor-pointer"
     >
-      <p class="text-gray-300 text-[14px] font-medium">La transmisión terminó</p>
+      <p class="text-app-textPrimary text-[14px] font-medium">La transmisión terminó</p>
     </div>
 
     <!-- Reproduciendo -->

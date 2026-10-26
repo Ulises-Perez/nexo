@@ -2,14 +2,14 @@
   <BaseModal
     :show="show"
     width="440px"
-    panel-class="bg-[#313338] rounded-xl flex flex-col"
+    panel-class="bg-app-elevated rounded-custom hairline-t hairline-r hairline-b hairline-l flex flex-col"
     title="Crear categoría"
     subtitle="Las categorías agrupan tus canales"
     @close="$emit('cancel')"
   >
     <form @submit.prevent="handleSubmit" class="px-6 flex flex-col">
       <div class="mb-6 mt-2">
-        <label class="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">Nombre de la categoría <span class="text-red-500">*</span></label>
+        <label class="block text-xs font-bold text-app-textSecondary uppercase tracking-widest mb-2">Nombre de la categoría <span class="text-red-500">*</span></label>
         <input
           type="text"
           v-model="localName"
@@ -17,22 +17,22 @@
           maxlength="50"
           autofocus
           placeholder="Nueva Categoría"
-          class="w-full bg-[#1E1F22] text-gray-200 rounded p-2.5 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+          class="w-full h-9 bg-app-sidebar hairline-t hairline-r hairline-b hairline-l text-app-textPrimary rounded-custom px-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-app-accent/60"
         />
       </div>
 
-      <footer class="bg-[#2B2D31] -mx-6 px-6 py-4 mt-auto flex justify-between items-center rounded-b-xl border-t border-[#1E1F22]">
+      <footer class="bg-black/20 hairline-t -mx-6 px-6 py-4 mt-auto flex justify-between items-center rounded-b-custom">
         <button
           type="button"
           @click="$emit('cancel')"
-          class="text-gray-300 hover:text-white px-4 py-2 font-medium transition-colors"
+          class="text-app-textSecondary hover:text-white px-4 py-2 font-medium transition-colors"
         >
           Cancelar
         </button>
         <button
           type="submit"
           :disabled="!localName.trim() || isLoading"
-          class="bg-indigo-500 hover:bg-indigo-600 text-white px-6 py-2.5 rounded font-medium transition-colors disabled:opacity-50"
+          class="bg-app-accent hover:bg-app-accentHover text-white px-6 py-2.5 rounded-custom font-medium transition-colors disabled:opacity-50"
         >
           {{ isLoading ? 'Creando...' : 'Crear categoría' }}
         </button>

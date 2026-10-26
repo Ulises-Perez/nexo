@@ -2,7 +2,7 @@
   <BaseModal
     :show="profileStore.isOpen"
     width="780px"
-    panel-class="max-w-[94vw] min-h-[520px] max-h-[88vh] bg-[#1e1f23] rounded-[20px] border border-white/[0.06] shadow-2xl shadow-black/80 flex relative"
+    panel-class="max-w-[94vw] min-h-[520px] max-h-[88vh] bg-app-elevated rounded-custom hairline-t hairline-r hairline-b hairline-l flex relative"
     backdrop-class="backdrop:bg-black/50"
     @close="profileStore.close()"
   >
@@ -13,7 +13,7 @@
     <!-- Cerrar -->
     <button
       @click="profileStore.close()"
-      class="absolute top-3.5 right-3.5 z-30 w-8 h-8 flex items-center justify-center rounded-full bg-black/30 hover:bg-black/50 text-white transition-colors shadow-lg"
+      class="absolute top-3.5 right-3.5 z-30 w-8 h-8 flex items-center justify-center rounded-full bg-black/30 hover:bg-black/50 text-white transition-colors"
     >
       <IconClose class="h-4 w-4" />
     </button>
@@ -23,12 +23,12 @@
          (cached-first via dmProfileCache) gates the whole body — the friend
          status is scoped to its own button below (see friendStatus). -->
     <div v-if="isProfileLoading" class="flex w-full items-center justify-center">
-      <div class="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
+      <div class="w-8 h-8 border-2 border-app-accent border-t-transparent rounded-full animate-spin"></div>
     </div>
 
       <template v-else-if="user">
         <!-- ============ LEFT COLUMN (profile card) ============ -->
-        <div class="w-[340px] flex-shrink-0 flex flex-col overflow-y-auto custom-scrollbar border-r border-white/[0.06]">
+        <div class="w-[340px] flex-shrink-0 flex flex-col overflow-y-auto hairline-r">
           <!-- Banner -->
           <div class="h-28 relative" :style="{ background: bannerStyle }">
             <div class="absolute inset-0 bg-gradient-to-t from-black/30 to-transparent"></div>
@@ -36,19 +36,19 @@
 
           <!-- Avatar con anillo, sobre el banner -->
           <div class="px-5 -mt-11 relative z-10 flex items-end justify-between">
-            <div class="rounded-full p-[5px] bg-[#1e1f23]">
+            <div class="rounded-full p-[5px] bg-app-elevated">
               <UserAvatar
                 :username="user.username"
                 :avatarUrl="user.avatarUrl"
                 :status="user.status"
                 size="xl"
                 :showStatus="true"
-                statusBorderColor="#1e1f23"
+                statusBorderColor="#221e1c"
               />
             </div>
 
             <!-- Insignias -->
-            <div class="flex items-center gap-1 bg-[#141518] border border-white/[0.06] rounded-xl px-2 py-1.5 mb-1">
+            <div class="flex items-center gap-1 bg-black/20 hairline-t hairline-r hairline-b hairline-l rounded-custom px-2 py-1.5 mb-1">
               <span v-if="member?.isOwner" class="w-6 h-6 flex items-center justify-center text-[14px] cursor-default" title="Dueño de la comunidad">👑</span>
               <span class="w-6 h-6 flex items-center justify-center cursor-default text-amber-400" :title="`En Nexo desde el ${formatLongDate(user.createdAt)}`">
                 <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -61,18 +61,18 @@
           <!-- Identidad + acciones -->
           <div class="px-5 mt-3">
             <h3 class="text-[20px] font-bold truncate leading-tight" :style="nameStyle">{{ user.username }}</h3>
-            <p class="text-[13px] text-gray-500 flex items-center">
-              <span class="min-w-0 truncate">{{ user.username }}<span class="text-gray-600">#{{ user.tag }}</span></span>
+            <p class="text-[13px] text-app-textMuted flex items-center">
+              <span class="min-w-0 truncate">{{ user.username }}<span class="text-app-textMuted">#{{ user.tag }}</span></span>
             </p>
-            <p v-if="user.customStatus" class="text-[13px] text-gray-300 truncate mt-0.5">{{ user.customStatus }}</p>
-            <p v-if="user.pronouns" class="text-[12px] text-gray-500 truncate mt-0.5">{{ user.pronouns }}</p>
+            <p v-if="user.customStatus" class="text-[13px] text-app-textSecondary truncate mt-0.5">{{ user.customStatus }}</p>
+            <p v-if="user.pronouns" class="text-[12px] text-app-textMuted truncate mt-0.5">{{ user.pronouns }}</p>
 
             <!-- Acciones -->
             <div class="flex items-center gap-2 mt-3.5">
               <template v-if="isSelf">
                 <button
                   @click="editProfile"
-                  class="flex-1 flex items-center justify-center gap-2 text-[13px] font-semibold py-2 rounded-lg transition-colors"
+                  class="flex-1 flex items-center justify-center gap-2 text-[13px] font-semibold py-2 rounded-custom transition-colors"
                   :style="accentButtonStyle"
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -86,7 +86,7 @@
                 <!-- Mensaje -->
                 <button
                   @click="sendMessage"
-                  class="flex-1 flex items-center justify-center gap-2 text-[13px] font-semibold py-2 rounded-lg transition-colors"
+                  class="flex-1 flex items-center justify-center gap-2 text-[13px] font-semibold py-2 rounded-custom transition-colors"
                   :style="accentButtonStyle"
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -99,7 +99,7 @@
                 <button
                   v-if="friendStatus !== 'loading'"
                   @click="handleFriendAction"
-                  class="relative group/badge w-9 h-9 flex items-center justify-center rounded-lg transition-all duration-200"
+                  class="relative group/badge w-9 h-9 flex items-center justify-center rounded-custom transition-all duration-200"
                   :class="friendButtonClass"
                   :title="friendButtonTooltip"
                 >
@@ -126,25 +126,25 @@
           </div>
 
           <!-- Tarjeta interior -->
-          <div class="mx-4 mt-4 mb-4 bg-[#141518] border border-white/[0.06] rounded-2xl p-4 flex flex-col gap-3">
+          <div class="mx-4 mt-4 mb-4 bg-black/20 hairline-t hairline-r hairline-b hairline-l rounded-custom p-4 flex flex-col gap-3">
             <!-- Bio -->
             <div v-if="user.bio">
-              <p class="text-[11px] font-bold text-gray-500 uppercase tracking-widest mb-1.5">Bio</p>
-              <p class="text-[13px] text-gray-300 whitespace-pre-wrap break-words leading-relaxed">{{ user.bio }}</p>
+              <p class="text-[11px] font-bold text-app-textSecondary uppercase tracking-widest mb-1.5">Bio</p>
+              <p class="text-[13px] text-app-textSecondary whitespace-pre-wrap break-words leading-relaxed">{{ user.bio }}</p>
               <div class="h-px bg-white/[0.06] mt-3"></div>
             </div>
 
             <!-- Miembro desde -->
             <div>
-              <p class="text-[11px] font-bold text-gray-500 uppercase tracking-widest mb-1.5">Miembro desde</p>
-              <p class="text-[13px] text-gray-200">{{ formatLongDate(user.createdAt) }}</p>
+              <p class="text-[11px] font-bold text-app-textSecondary uppercase tracking-widest mb-1.5">Miembro desde</p>
+              <p class="text-[13px] text-app-textPrimary">{{ formatLongDate(user.createdAt) }}</p>
             </div>
 
             <!-- Conexiones -->
             <template v-if="user.connections && user.connections.length > 0">
               <div class="h-px bg-white/[0.06]"></div>
               <div>
-                <p class="text-[11px] font-bold text-gray-500 uppercase tracking-widest mb-2">Conexiones</p>
+                <p class="text-[11px] font-bold text-app-textSecondary uppercase tracking-widest mb-2">Conexiones</p>
                 <div class="flex flex-col gap-1.5">
                   <component
                     v-for="conn in user.connections"
@@ -153,15 +153,15 @@
                     :href="conn.url || undefined"
                     :target="conn.url ? '_blank' : undefined"
                     :rel="conn.url ? 'noopener noreferrer' : undefined"
-                    class="flex items-center gap-2.5 bg-[#1a1b1e] border border-white/[0.06] rounded-lg px-3 py-2 transition-colors"
+                    class="flex items-center gap-2.5 bg-black/30 hairline-t hairline-r hairline-b hairline-l rounded-custom px-3 py-2 transition-colors"
                     :class="conn.url ? 'hover:bg-white/[0.04] cursor-pointer' : ''"
                   >
-                    <span class="flex-shrink-0 text-gray-200" v-html="platformIcon(conn.platform, 'h-4 w-4')"></span>
+                    <span class="flex-shrink-0 text-app-textPrimary" v-html="platformIcon(conn.platform, 'h-4 w-4')"></span>
                     <div class="min-w-0 flex-1">
-                      <p class="text-[13px] text-gray-200 truncate">{{ conn.name }}</p>
-                      <p class="text-[11px] text-gray-500 truncate">{{ platformLabel(conn.platform) }}</p>
+                      <p class="text-[13px] text-app-textPrimary truncate">{{ conn.name }}</p>
+                      <p class="text-[11px] text-app-textMuted truncate">{{ platformLabel(conn.platform) }}</p>
                     </div>
-                    <svg v-if="conn.url" xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 text-gray-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <svg v-if="conn.url" xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 text-app-textMuted flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
                     </svg>
                   </component>
@@ -173,33 +173,33 @@
             <template v-if="member">
               <div class="h-px bg-white/[0.06]"></div>
               <div>
-                <p class="text-[11px] font-bold text-gray-500 uppercase tracking-widest mb-2">Roles</p>
+                <p class="text-[11px] font-bold text-app-textSecondary uppercase tracking-widest mb-2">Roles</p>
                 <div class="relative flex items-center gap-1.5 flex-wrap">
                   <span
                     v-for="role in member.roles"
                     :key="role.id"
                     class="text-[12px] pl-2 pr-1.5 py-1 rounded-md flex items-center gap-1.5 group/role bg-white/[0.05]"
                   >
-                    <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" :style="{ backgroundColor: role.color || '#99aab5' }"></span>
-                    <span class="text-gray-200">{{ role.name }}</span>
+                    <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" :style="{ backgroundColor: role.color || '#a79c92' }"></span>
+                    <span class="text-app-textPrimary">{{ role.name }}</span>
                     <button
                       v-if="canManageRoles"
                       @click="removeRole(role.id)"
-                      class="w-4 h-4 flex items-center justify-center rounded text-gray-500 hover:text-white hover:bg-white/[0.1] transition-colors leading-none"
+                      class="w-4 h-4 flex items-center justify-center rounded text-app-textMuted hover:text-white hover:bg-white/[0.1] transition-colors leading-none"
                       title="Quitar rol"
                     >
                       <IconClose class="h-3 w-3" />
                     </button>
                   </span>
 
-                  <span v-if="member.roles.length === 0 && !canManageRoles" class="text-[12px] text-gray-600">Sin roles</span>
+                  <span v-if="member.roles.length === 0 && !canManageRoles" class="text-[12px] text-app-textMuted">Sin roles</span>
 
                   <button
                     v-if="canManageRoles"
                     id="role-add-btn"
                     popovertarget="role-picker-popover"
                     class="role-add-btn w-6 h-6 flex items-center justify-center rounded-md transition-colors"
-                    :class="showRolePicker ? 'bg-white/[0.12] text-white' : 'bg-white/[0.05] text-gray-400 hover:bg-white/[0.12] hover:text-white'"
+                    :class="showRolePicker ? 'bg-white/[0.12] text-white' : 'bg-white/[0.05] text-app-textSecondary hover:bg-white/[0.12] hover:text-white'"
                     title="Agregar rol"
                   >
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -214,29 +214,29 @@
                     v-if="canManageRoles"
                     id="role-picker-popover"
                     popover="auto"
-                    class="role-picker w-72 max-w-[90vw] bg-[#111214] border border-black/40 rounded-lg shadow-2xl shadow-black/60 overflow-hidden"
+                    class="role-picker w-72 max-w-[90vw] bg-app-elevated hairline-t hairline-r hairline-b hairline-l rounded-custom overflow-hidden"
                     @toggle="onRolePickerToggle"
                   >
-                    <div class="p-2 border-b border-white/[0.06]">
+                    <div class="p-2 hairline-b">
                       <input
                         ref="roleSearchRef"
                         v-model="roleSearch"
                         type="text"
                         placeholder="Rol"
-                        class="w-full bg-[#1e1f23] text-gray-200 text-[14px] rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500/70 placeholder-gray-500 border border-white/[0.06]"
+                        class="w-full h-9 bg-app-sidebar hairline-t hairline-r hairline-b hairline-l text-app-textPrimary text-[14px] rounded-custom px-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-app-accent/60 placeholder:text-app-textMuted"
                       />
                     </div>
-                    <div class="max-h-52 overflow-y-auto custom-scrollbar py-1">
+                    <div class="max-h-52 overflow-y-auto py-1">
                       <button
                         v-for="role in filteredAvailableRoles"
                         :key="role.id"
                         @click="addRole(role.id)"
                         class="w-full flex items-center gap-2.5 px-3 py-1.5 hover:bg-white/[0.06] transition-colors text-left"
                       >
-                        <span class="w-3.5 h-3.5 rounded-full flex-shrink-0" :style="{ backgroundColor: role.color || '#99aab5' }"></span>
-                        <span class="text-[14px] text-gray-300 truncate flex-1">{{ role.name }}</span>
+                        <span class="w-3.5 h-3.5 rounded-full flex-shrink-0" :style="{ backgroundColor: role.color || '#a79c92' }"></span>
+                        <span class="text-[14px] text-app-textSecondary truncate flex-1">{{ role.name }}</span>
                       </button>
-                      <p v-if="filteredAvailableRoles.length === 0" class="text-[13px] text-gray-600 px-3 py-3 text-center">
+                      <p v-if="filteredAvailableRoles.length === 0" class="text-[13px] text-app-textMuted px-3 py-3 text-center">
                         {{ availableRoles.length === 0 ? 'No hay más roles disponibles' : 'Sin coincidencias' }}
                       </p>
                     </div>
@@ -249,7 +249,7 @@
             <template v-else-if="isMemberLoading">
               <div class="h-px bg-white/[0.06]"></div>
               <div>
-                <p class="text-[11px] font-bold text-gray-500 uppercase tracking-widest mb-2">Roles</p>
+                <p class="text-[11px] font-bold text-app-textSecondary uppercase tracking-widest mb-2">Roles</p>
                 <div class="flex items-center gap-1.5 animate-pulse">
                   <div class="h-6 w-16 rounded-md bg-white/[0.05]"></div>
                   <div class="h-6 w-20 rounded-md bg-white/[0.05]"></div>
@@ -267,83 +267,83 @@
               v-for="tab in tabs"
               :key="tab.key"
               @click="activeTab = tab.key"
-              class="text-[13px] font-semibold px-3 py-1.5 rounded-lg transition-colors"
-              :class="activeTab === tab.key ? 'bg-white/[0.08] text-white' : 'text-gray-400 hover:text-gray-200 hover:bg-white/[0.04]'"
+              class="text-[13px] font-semibold px-3 py-1.5 rounded-custom transition-colors"
+              :class="activeTab === tab.key ? 'bg-white/[0.08] text-white' : 'text-app-textSecondary hover:text-white hover:bg-white/[0.04]'"
             >
               {{ tab.label }}
             </button>
           </div>
 
           <!-- Tab content -->
-          <div class="flex-1 overflow-y-auto custom-scrollbar p-4">
+          <div class="flex-1 overflow-y-auto p-4">
             <!-- Actividad -->
             <template v-if="activeTab === 'activity'">
-              <div v-if="user.customStatus" class="bg-[#141518] border border-white/[0.06] rounded-2xl p-4">
-                <p class="text-[11px] font-bold text-gray-500 uppercase tracking-widest mb-2">Estado personalizado</p>
+              <div v-if="user.customStatus" class="bg-black/20 hairline-t hairline-r hairline-b hairline-l rounded-custom p-4">
+                <p class="text-[11px] font-bold text-app-textSecondary uppercase tracking-widest mb-2">Estado personalizado</p>
                 <div class="flex items-center gap-3">
-                  <div class="w-10 h-10 rounded-xl bg-indigo-500/15 flex items-center justify-center flex-shrink-0">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <div class="w-10 h-10 rounded-custom bg-app-accent/15 flex items-center justify-center flex-shrink-0">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-app-accentText" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.828 14.828a4 4 0 01-5.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                     </svg>
                   </div>
-                  <p class="text-[14px] text-gray-200 break-words">{{ user.customStatus }}</p>
+                  <p class="text-[14px] text-app-textPrimary break-words">{{ user.customStatus }}</p>
                 </div>
               </div>
               <div v-else class="flex flex-col items-center justify-center py-16 text-center">
-                <div class="w-14 h-14 mb-4 rounded-2xl bg-white/[0.03] flex items-center justify-center">
-                  <svg xmlns="http://www.w3.org/2000/svg" class="h-7 w-7 text-gray-700" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <div class="w-14 h-14 mb-4 rounded-custom bg-white/[0.03] flex items-center justify-center">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="h-7 w-7 text-app-textMuted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M13 10V3L4 14h7v7l9-11h-7z" />
                   </svg>
                 </div>
-                <p class="text-[14px] text-gray-500 font-medium">Sin actividad reciente</p>
+                <p class="text-[14px] text-app-textMuted font-medium">Sin actividad reciente</p>
               </div>
             </template>
 
             <!-- Amigos en común -->
             <template v-else-if="activeTab === 'friends'">
               <div v-if="isMutualsLoading && mutualFriends.length === 0" class="flex flex-col gap-1 animate-pulse">
-                <div class="h-10 rounded-xl bg-white/[0.03]"></div>
-                <div class="h-10 rounded-xl bg-white/[0.03]"></div>
-                <div class="h-10 rounded-xl bg-white/[0.03]"></div>
+                <div class="h-10 rounded-custom bg-white/[0.03]"></div>
+                <div class="h-10 rounded-custom bg-white/[0.03]"></div>
+                <div class="h-10 rounded-custom bg-white/[0.03]"></div>
               </div>
               <div v-else-if="mutualFriends.length > 0" class="flex flex-col gap-1">
                 <button
                   v-for="f in mutualFriends"
                   :key="f.id"
                   @click="profileStore.open(f.id, profileStore.communityId)"
-                  class="flex items-center gap-3 px-2.5 py-2 rounded-xl hover:bg-white/[0.04] transition-colors text-left"
+                  class="flex items-center gap-3 px-2.5 py-2 rounded-custom hover:bg-white/[0.04] transition-colors text-left"
                 >
                   <UserAvatar :username="f.username" :avatarUrl="f.avatarUrl" :status="f.status" size="sm" :showStatus="true" />
-                  <span class="text-[14px] text-gray-200 truncate">{{ f.username }}</span>
+                  <span class="text-[14px] text-app-textPrimary truncate">{{ f.username }}</span>
                 </button>
               </div>
               <div v-else class="flex flex-col items-center justify-center py-16 text-center">
-                <p class="text-[14px] text-gray-500 font-medium">No tienen amigos en común</p>
+                <p class="text-[14px] text-app-textMuted font-medium">No tienen amigos en común</p>
               </div>
             </template>
 
             <!-- Servidores en común -->
             <template v-else-if="activeTab === 'communities'">
               <div v-if="isMutualsLoading && mutualCommunities.length === 0" class="flex flex-col gap-1 animate-pulse">
-                <div class="h-11 rounded-xl bg-white/[0.03]"></div>
-                <div class="h-11 rounded-xl bg-white/[0.03]"></div>
-                <div class="h-11 rounded-xl bg-white/[0.03]"></div>
+                <div class="h-11 rounded-custom bg-white/[0.03]"></div>
+                <div class="h-11 rounded-custom bg-white/[0.03]"></div>
+                <div class="h-11 rounded-custom bg-white/[0.03]"></div>
               </div>
               <div v-else-if="mutualCommunities.length > 0" class="flex flex-col gap-1">
                 <div
                   v-for="c in mutualCommunities"
                   :key="c.id"
-                  class="flex items-center gap-3 px-2.5 py-2 rounded-xl hover:bg-white/[0.04] transition-colors"
+                  class="flex items-center gap-3 px-2.5 py-2 rounded-custom hover:bg-white/[0.04] transition-colors"
                 >
-                  <div class="w-9 h-9 rounded-xl overflow-hidden flex-shrink-0 bg-[#1a1b1e] flex items-center justify-center">
+                  <div class="w-9 h-9 rounded-custom overflow-hidden flex-shrink-0 bg-black/30 flex items-center justify-center">
                     <img v-if="c.iconUrl" :src="c.iconUrl" :alt="c.name" class="w-full h-full object-cover" />
-                    <span v-else class="text-[14px] font-bold text-gray-400">{{ c.name.charAt(0).toUpperCase() }}</span>
+                    <span v-else class="text-[14px] font-bold text-app-textSecondary">{{ c.name.charAt(0).toUpperCase() }}</span>
                   </div>
-                  <span class="text-[14px] text-gray-200 truncate">{{ c.name }}</span>
+                  <span class="text-[14px] text-app-textPrimary truncate">{{ c.name }}</span>
                 </div>
               </div>
               <div v-else class="flex flex-col items-center justify-center py-16 text-center">
-                <p class="text-[14px] text-gray-500 font-medium">No tienen servidores en común</p>
+                <p class="text-[14px] text-app-textMuted font-medium">No tienen servidores en común</p>
               </div>
             </template>
           </div>
@@ -481,11 +481,11 @@ const { nameStyle, accentButtonStyle } = useReadableAccent(() => user.value?.acc
 
 const friendButtonClass = computed(() => {
   switch (friendStatus.value) {
-    case 'none': return 'bg-emerald-600/90 hover:bg-emerald-500 text-white';
-    case 'pending_sent': return 'bg-white/[0.05] text-gray-300 cursor-default';
-    case 'pending_received': return 'bg-indigo-500/90 hover:bg-indigo-400 text-white';
+    case 'none': return 'bg-app-accent hover:bg-app-accentHover text-white';
+    case 'pending_sent': return 'bg-white/[0.05] text-app-textSecondary cursor-default';
+    case 'pending_received': return 'bg-app-accent hover:bg-app-accentHover text-white';
     case 'friends': return 'bg-white/[0.05] text-emerald-400 hover:bg-red-500/90 hover:text-white';
-    default: return 'bg-white/[0.05] text-gray-300';
+    default: return 'bg-white/[0.05] text-app-textSecondary';
   }
 });
 

@@ -2,7 +2,7 @@
   <Teleport to="body">
     <div
       ref="rootRef"
-      class="fixed w-56 bg-[#1a1b1e] rounded-xl shadow-2xl z-50 p-2 border border-white/[0.06]"
+      class="fixed w-56 bg-app-elevated rounded-custom z-50 p-2 shadow-[inset_0_0_0_1px_rgba(255,241,226,0.07)]"
       :style="menuStyle"
     >
       <!-- Encabezado: avatar + username -->
@@ -13,14 +13,14 @@
           size="xs"
           :showStatus="false"
         />
-        <span class="text-sm font-medium text-gray-200 truncate">{{ participant.username }}</span>
+        <span class="text-sm font-medium text-app-textPrimary truncate">{{ participant.username }}</span>
       </div>
 
       <!-- Volumen individual -->
       <div class="px-2 py-1.5">
-        <div class="flex items-center justify-between text-xs text-gray-400 mb-1.5">
+        <div class="flex items-center justify-between text-xs text-app-textSecondary mb-1.5">
           <span>Volumen</span>
-          <span class="text-gray-300 font-medium">{{ volume }}%</span>
+          <span class="text-app-textPrimary font-medium">{{ volume }}%</span>
         </div>
         <input
           type="range"
@@ -29,14 +29,14 @@
           step="1"
           :value="volume"
           @input="emit('update:volume', Number(($event.target as HTMLInputElement).value))"
-          class="w-full h-1.5 accent-indigo-500 cursor-pointer"
+          class="w-full h-1.5 accent-app-accent cursor-pointer"
         >
       </div>
 
       <!-- Silenciar localmente -->
       <button
         @click="emit('toggle-mute')"
-        class="w-full flex items-center justify-between px-2 py-1.5 rounded hover:bg-[#4752C4] hover:text-white text-gray-300 transition-colors text-sm"
+        class="w-full flex items-center justify-between px-2 py-1.5 rounded hover:bg-app-accentHover hover:text-white text-app-textSecondary transition-colors text-sm"
       >
         <span>{{ isLocallyMuted ? 'Dejar de silenciar' : 'Silenciar para mí' }}</span>
       </button>
@@ -46,7 +46,7 @@
       <!-- Ver perfil -->
       <button
         @click="emit('view-profile')"
-        class="w-full flex items-center justify-between px-2 py-1.5 rounded hover:bg-[#4752C4] hover:text-white text-gray-300 transition-colors text-sm"
+        class="w-full flex items-center justify-between px-2 py-1.5 rounded hover:bg-app-accentHover hover:text-white text-app-textSecondary transition-colors text-sm"
       >
         <span>Ver perfil</span>
       </button>

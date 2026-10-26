@@ -1,149 +1,119 @@
 <template>
-  <div class="flex-1 flex flex-col bg-[#0e0e10] relative">
-    <!-- Channel Header -->
-    <header class="channel-header h-[52px] flex items-center px-5 border-b border-white/[0.06] z-10">
-      <h3 v-if="chatStore.activeChannelId" class="font-semibold text-[15px] text-gray-200 flex items-center gap-2">
-        <span class="text-gray-500 text-lg font-normal">#</span>
-        {{ channelName }}
-      </h3>
-      <h3 v-else-if="chatStore.activeDMUser" class="font-semibold text-[15px] text-gray-200 flex items-center gap-3">
-        <UserAvatar
-          :username="chatStore.activeDMUser.username"
-          :avatarUrl="chatStore.activeDMUser.avatarUrl"
-          :status="chatStore.activeDMUser.status"
-          size="md"
-        />
-        <div class="flex flex-col">
-          <span>{{ chatStore.activeDMUser.username }}</span>
-          <span class="text-[11px] text-gray-500 flex items-center gap-1.5">
-            <span class="w-1.5 h-1.5 rounded-full" :class="chatStore.activeDMUser.status === 'online' ? 'bg-emerald-400' : 'bg-gray-500'"></span>
-            {{ chatStore.activeDMUser.status === 'online' ? 'En línea' : 'Desconectado' }}
-          </span>
-        </div>
-      </h3>
-      <h3 v-else class="font-medium text-[14px] text-gray-600 flex items-center gap-2">
-        Selecciona un canal
-      </h3>
-
-      <!-- Header actions -->
-      <div class="ml-auto flex items-center gap-1">
-        <button
-          v-if="!chatStore.activeDMUser && communityStore.activeCommunityId"
-          @click="showMemberList = !showMemberList"
-          class="p-2 rounded-lg transition-all duration-200"
-          :class="showMemberList ? 'text-gray-200 bg-white/[0.06]' : 'text-gray-500 hover:text-gray-300 hover:bg-white/[0.06]'"
-          title="Lista de miembros"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
-          </svg>
-        </button>
-        <button
-          v-if="chatStore.activeDMUser"
-          @click="showDMCard = !showDMCard"
-          class="p-2 rounded-lg transition-all duration-200"
-          :class="showDMCard ? 'text-gray-200 bg-white/[0.06]' : 'text-gray-500 hover:text-gray-300 hover:bg-white/[0.06]'"
-          title="Información del usuario"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-          </svg>
-        </button>
-        <button
-          v-if="chatStore.activeDMUser"
-          @click="chatStore.closeDM()"
-          class="p-2 rounded-lg text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition-all duration-200"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
-      </div>
+  <div class="flex-1 flex flex-col bg-app-surface relative min-h-0">
+    <!-- Content header -->
+    <header class="h-[44px] min-h-[44px] px-5 hairline-b flex items-center justify-end bg-app-surface/90 backdrop-blur-md z-10">
+      <!-- Single affordance to open/close the right inspector (Miembros/Perfil).
+           Content itself now follows the sidebar's channel selection — see
+           showVoice below — instead of a Chat/Voz tab. -->
+      <button
+        type="button"
+        class="w-7 h-7 flex items-center justify-center rounded-custom transition-colors focus-visible:ring-2 focus-visible:ring-app-accent/60"
+        :class="inspectorOpen ? 'bg-white/10 text-white' : 'text-app-textSecondary hover:text-white hover:bg-white/[0.06]'"
+        :aria-pressed="inspectorOpen"
+        :aria-label="inspectorLabel"
+        :title="inspectorLabel"
+        @click="toggleInspector()"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+        </svg>
+      </button>
     </header>
 
-    <!-- Cuerpo: mensajes + lista de miembros -->
-    <div class="flex-1 flex overflow-hidden">
-    <div class="flex-1 flex flex-col min-w-0">
-    <!-- Messages Timeline -->
-    <main
-      ref="messagesContainer"
-      class="flex-1 overflow-y-auto channel-messages"
-      id="messages-container"
-      @scroll="handleScroll"
-    >
-
-      <!-- Spinner de carga de mensajes más antiguos (scroll hacia arriba) -->
-      <div v-if="isLoadingOlder" class="flex items-center justify-center py-3">
-        <div class="w-5 h-5 border-2 border-white/10 border-t-indigo-400 rounded-full animate-spin"></div>
-        <span class="ml-2 text-[12px] text-gray-500">Cargando...</span>
-      </div>
-
-      <!-- Empty state: no channel selected -->
-      <div v-if="!chatStore.activeChannelId && !chatStore.activeDMUser" class="flex flex-col items-center justify-center h-full">
-        <div class="w-20 h-20 mb-5 rounded-3xl bg-white/[0.03] flex items-center justify-center">
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10 text-gray-700" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M17 8h2a2 2 0 012 2v6a2 2 0 01-2 2h-2v4l-4-4H9a1.994 1.994 0 01-1.414-.586m0 0L11 14h4a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2v4l.586-.586z" />
-          </svg>
+    <!-- Body -->
+    <div class="flex-1 flex flex-col min-h-0">
+      <!-- Selected channel is a voice channel -->
+      <template v-if="showVoice">
+        <VoicePanel v-if="isInCommunityVoice || voiceStore.isConnecting || voiceStore.isReconnecting" />
+        <div v-else class="flex-1 flex flex-col items-center justify-center gap-4 px-6 text-center">
+          <p class="text-[13px] text-app-textMuted">No estás en un canal de voz.</p>
+          <div v-if="communityVoiceChannels.length" class="flex flex-col gap-1.5 w-full max-w-[240px]">
+            <button
+              v-for="ch in communityVoiceChannels"
+              :key="ch.id"
+              type="button"
+              class="flex items-center gap-2 px-3 py-2 rounded-custom bg-white/[0.04] hover:bg-white/[0.08] text-app-textSecondary hover:text-white text-[12.5px] transition-colors focus-visible:ring-2 focus-visible:ring-app-accent/60"
+              @click="voiceStore.joinVoice(ch.id)"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+              </svg>
+              <span class="truncate">{{ ch.name }}</span>
+            </button>
+          </div>
+          <p v-else class="text-[12px] text-app-textMuted">Esta comunidad no tiene canales de voz.</p>
         </div>
-        <p class="text-[14px] text-gray-600 font-medium">Selecciona un canal para empezar a chatear</p>
-      </div>
+      </template>
 
-      <!-- Loading: first page for this channel still in flight -->
-      <div v-else-if="chatStore.isLoadingHistory && chatStore.messages.length === 0" class="flex flex-col items-center justify-center h-full">
-        <div class="w-8 h-8 border-2 border-white/10 border-t-indigo-400 rounded-full animate-spin"></div>
-      </div>
+      <!-- Selected channel is text (or a DM) -->
+      <template v-else>
+        <main
+          ref="messagesContainer"
+          class="flex-1 overflow-y-auto px-6 py-5"
+          id="messages-container"
+          @scroll="handleScroll"
+        >
+          <!-- Spinner de carga de mensajes más antiguos (scroll hacia arriba) -->
+          <div v-if="isLoadingOlder" class="flex items-center justify-center py-3">
+            <div class="w-5 h-5 border-2 border-white/10 border-t-app-accent rounded-full animate-spin"></div>
+            <span class="ml-2 text-[12px] text-app-textMuted">Cargando...</span>
+          </div>
 
-      <!-- Empty state: no messages -->
-      <div v-else-if="chatStore.messages.length === 0" class="flex flex-col items-center justify-center h-full">
-        <div class="w-20 h-20 mb-5 rounded-3xl bg-white/[0.03] flex items-center justify-center">
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10 text-gray-700" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-          </svg>
+          <!-- Empty state: no channel selected -->
+          <div v-if="!chatStore.activeChannelId && !chatStore.activeDMUser" class="flex flex-col items-center justify-center h-full">
+            <div class="w-20 h-20 mb-5 rounded-custom bg-white/[0.03] flex items-center justify-center">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10 text-app-textMuted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M17 8h2a2 2 0 012 2v6a2 2 0 01-2 2h-2v4l-4-4H9a1.994 1.994 0 01-1.414-.586m0 0L11 14h4a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2v4l.586-.586z" />
+              </svg>
+            </div>
+            <p class="text-[14px] text-app-textMuted font-medium">Selecciona un canal para empezar a chatear</p>
+          </div>
+
+          <!-- Loading: first page for this channel still in flight -->
+          <div v-else-if="chatStore.isLoadingHistory && chatStore.messages.length === 0" class="flex flex-col items-center justify-center h-full">
+            <div class="w-8 h-8 border-2 border-white/10 border-t-app-accent rounded-full animate-spin"></div>
+          </div>
+
+          <!-- Empty state: no messages -->
+          <div v-else-if="chatStore.messages.length === 0" class="flex flex-col items-center justify-center h-full">
+            <div class="w-20 h-20 mb-5 rounded-custom bg-white/[0.03] flex items-center justify-center">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10 text-app-textMuted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+              </svg>
+            </div>
+            <p class="text-[14px] text-app-textMuted font-medium">
+              {{ chatStore.activeDMUser ? 'Envía un mensaje para iniciar la conversación' : 'Sé el primero en enviar un mensaje en este canal' }}
+            </p>
+          </div>
+
+          <!-- Message list -->
+          <MessageList v-else ref="messageListRef" :messages="chatStore.messages" />
+        </main>
+
+        <!-- Indicador de "escribiendo..." -->
+        <div class="h-5 px-6 flex items-center">
+          <p v-if="typingText" class="text-[12px] text-app-textMuted italic flex items-center gap-1.5">
+            <span class="flex gap-0.5">
+              <span class="w-1 h-1 bg-app-textMuted rounded-full animate-typing-dot" style="animation-delay: 0ms"></span>
+              <span class="w-1 h-1 bg-app-textMuted rounded-full animate-typing-dot" style="animation-delay: 150ms"></span>
+              <span class="w-1 h-1 bg-app-textMuted rounded-full animate-typing-dot" style="animation-delay: 300ms"></span>
+            </span>
+            {{ typingText }}
+          </p>
         </div>
-        <p v-if="chatStore.activeDMUser" class="text-[14px] text-gray-500 font-medium">Envía un mensaje para iniciar la conversación</p>
-        <p v-else class="text-[14px] text-gray-600 font-medium">Sé el primero en enviar un mensaje en este canal</p>
-      </div>
 
-      <!-- Message list -->
-      <MessageList v-else ref="messageListRef" :messages="chatStore.messages" />
-    </main>
-
-    <!-- Indicador de "escribiendo..." -->
-    <div class="h-5 px-5 flex items-center">
-      <p v-if="typingText" class="text-[12px] text-gray-400 italic flex items-center gap-1.5">
-        <span class="flex gap-0.5">
-          <span class="w-1 h-1 bg-gray-400 rounded-full animate-bounce" style="animation-delay: 0ms"></span>
-          <span class="w-1 h-1 bg-gray-400 rounded-full animate-bounce" style="animation-delay: 150ms"></span>
-          <span class="w-1 h-1 bg-gray-400 rounded-full animate-bounce" style="animation-delay: 300ms"></span>
-        </span>
-        {{ typingText }}
-      </p>
-    </div>
-
-    <!-- Message input -->
-    <MessageInput
-      :isInputEnabled="!!chatStore.activeChannelId || !!chatStore.activeDMUser"
-      :placeholder="inputPlaceholder"
-      :pendingAttachments="chatStore.pendingAttachments"
-      @send="chatStore.sendMessage"
-      @upload="chatStore.uploadFile"
-      @remove-attachment="chatStore.removePendingAttachment"
-      @clear-completed="chatStore.clearCompletedAttachments"
-      @typing="chatStore.emitTyping()"
-    />
-    </div>
-
-    <!-- Lista de miembros (sidebar derecha) -->
-    <MemberList
-      v-if="showMemberList && !chatStore.activeDMUser && communityStore.activeCommunityId"
-      :communityId="communityStore.activeCommunityId"
-    />
-
-    <!-- Tarjeta de información del usuario en DM (sidebar derecha) -->
-    <DMUserCard
-      v-if="chatStore.activeDMUser && showDMCard"
-      :user="chatStore.activeDMUser"
-    />
+        <!-- Composer -->
+        <MessageInput
+          :isInputEnabled="!!chatStore.activeChannelId || !!chatStore.activeDMUser"
+          :placeholder="inputPlaceholder"
+          :pendingAttachments="chatStore.pendingAttachments"
+          @send="chatStore.sendMessage"
+          @upload="chatStore.uploadFile"
+          @remove-attachment="chatStore.removePendingAttachment"
+          @clear-completed="chatStore.clearCompletedAttachments"
+          @typing="chatStore.emitTyping()"
+        />
+      </template>
     </div>
   </div>
 </template>
@@ -152,23 +122,43 @@
 import { ref, computed, watch, nextTick } from 'vue';
 import MessageList from './MessageList.vue';
 import MessageInput from './MessageInput.vue';
-import UserAvatar from './UserAvatar.vue';
-import MemberList from './MemberList.vue';
-import DMUserCard from './DMUserCard.vue';
+import VoicePanel from './VoicePanel.vue';
 import { useChatStore } from '../stores/chat';
 import { useCommunityStore } from '../stores/community';
+import { useVoiceStore } from '../stores/voice';
+import { useInspectorState } from '../composables/inspector';
 
 const chatStore = useChatStore();
 const communityStore = useCommunityStore();
+const voiceStore = useVoiceStore();
+const { inspectorOpen, toggleInspector } = useInspectorState();
 
-// Lista de miembros: visible por defecto, ocultable. La preferencia se recuerda.
-const showMemberList = ref(localStorage.getItem('nexo_show_members') !== 'false');
-watch(showMemberList, (val) => {
-  localStorage.setItem('nexo_show_members', String(val));
+// ===================== Header inspector toggle =====================
+const inspectorLabel = computed(() => (chatStore.activeDMUser ? 'Perfil' : 'Miembros'));
+
+const activeCommunity = computed(() => communityStore.communities.find(c => c.id === communityStore.activeCommunityId) ?? null);
+
+// The sidebar's selected channel (communityStore.activeChannelId) — distinct
+// from chatStore.activeChannelId, which only tracks the joined text room and
+// stays put while browsing a voice channel (see selectChannel in Dashboard.vue).
+const selectedChannel = computed(() => {
+  if (!communityStore.activeChannelId) return null;
+  return activeCommunity.value?.categories.flatMap(c => c.channels).find(ch => ch.id === communityStore.activeChannelId) ?? null;
 });
+const showVoice = computed(() => !chatStore.activeDMUser && selectedChannel.value?.type === 'voice');
 
-// Tarjeta de info del usuario en DM: visible por defecto.
-const showDMCard = ref(true);
+const communityVoiceChannels = computed(() =>
+  activeCommunity.value?.categories.flatMap(c => c.channels).filter(ch => ch.type === 'voice') ?? []
+);
+const isInCommunityVoice = computed(() =>
+  communityVoiceChannels.value.some(ch => ch.id === voiceStore.connectedChannelId)
+);
+// While a join or an auto-reconnect is in flight, connectedChannelId is still
+// unset, so isInCommunityVoice alone would show the "No estás en un canal de
+// voz" empty state (with its own join buttons) mid-connect — VoicePanel
+// already renders a "Conectando…"/"Reconectando…" state for these, so extend
+// the gate to keep it mounted instead of flashing the empty state and its
+// join buttons, which could double-fire joinVoice for an in-flight attempt.
 
 // ===================== Scroll de la timeline de mensajes =====================
 const messagesContainer = ref<HTMLElement | null>(null);
@@ -190,7 +180,9 @@ const scrollToBottom = () => {
 // cache-hit (instantánea) y la de cache-miss (tras resolver el fetch), porque
 // el watcher de la lista de mensajes corre en ambos casos. (Los DMs también
 // tienen activeChannelId.)
-watch(() => chatStore.activeChannelId, async () => {
+// Also fires when showVoice flips back to false: the chat <main> remounts
+// (v-else branch) and needs its scroll position reset.
+watch(() => [chatStore.activeChannelId, showVoice.value], async () => {
   isLoadingOlder.value = false;
   wasAtBottom.value = true;
   await nextTick();
@@ -328,18 +320,16 @@ const typingText = computed(() => {
 
 const channelName = computed(() => {
   if (!chatStore.activeChannelId) return '';
-  const community = communityStore.communities.find(c => c.id === communityStore.activeCommunityId);
-  if (!community) return '';
-  const channel = community.categories.flatMap(c => c.channels).find(ch => ch.id === chatStore.activeChannelId);
+  const channel = activeCommunity.value?.categories.flatMap(c => c.channels).find(ch => ch.id === chatStore.activeChannelId);
   return channel?.name ?? 'general';
 });
 
 const inputPlaceholder = computed(() => {
   if (chatStore.activeDMUser) {
-    return `Mensaje a @${chatStore.activeDMUser.username}`;
+    return `Escribe a ${chatStore.activeDMUser.username}…`;
   }
   if (chatStore.activeChannelId) {
-    return `Enviar un mensaje en #${channelName.value}`;
+    return `Escribe en #${channelName.value}…`;
   }
   return 'Selecciona un canal';
 });

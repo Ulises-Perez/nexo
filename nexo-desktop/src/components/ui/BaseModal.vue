@@ -1,16 +1,16 @@
 <template>
   <dialog
     ref="dialogRef"
-    class="m-0 w-screen h-screen max-w-none max-h-none p-0 border-0 bg-transparent hidden open:flex items-center justify-center"
-    :class="backdropClass"
+    class="m-0 w-screen h-screen max-w-none max-h-none p-0 border-0 bg-transparent hidden open:flex justify-center"
+    :class="[backdropClass, placement === 'top' ? 'items-start' : 'items-center']"
     :aria-labelledby="titleId"
     @cancel.prevent="close"
     @click="onDialogClick"
   >
     <div
-      class="overflow-hidden animate-fade-in-up shadow-2xl"
+      class="overflow-hidden animate-fade-in-up"
       :class="panelClass"
-      :style="{ width }"
+      :style="{ width, marginTop: placement === 'top' ? '15vh' : undefined }"
     >
       <template v-if="$slots.header">
         <slot name="header" :titleId="titleId" :close="close" />
@@ -18,14 +18,14 @@
       <template v-else-if="title">
         <div class="flex items-center justify-between gap-4 p-6 pb-2">
           <div class="min-w-0">
-            <h2 :id="titleId" class="text-xl font-bold text-gray-100">{{ title }}</h2>
-            <p v-if="subtitle" class="text-gray-400 text-[13px] mt-1">{{ subtitle }}</p>
+            <h2 :id="titleId" class="text-[16px] font-semibold text-app-textPrimary">{{ title }}</h2>
+            <p v-if="subtitle" class="text-app-textSecondary text-[13px] mt-1">{{ subtitle }}</p>
           </div>
           <button
             type="button"
             @click="close"
             aria-label="Cerrar"
-            class="w-8 h-8 flex-shrink-0 flex items-center justify-center rounded-full bg-black/20 hover:bg-black/40 text-gray-300 transition-colors"
+            class="w-8 h-8 flex-shrink-0 flex items-center justify-center rounded-full bg-black/20 hover:bg-black/40 text-app-textSecondary transition-colors"
           >
             <IconClose class="h-4 w-4" />
           </button>
@@ -57,14 +57,18 @@ const props = withDefaults(
     // Tailwind's `backdrop:` variant targets the native <dialog>'s own
     // ::backdrop pseudo-element.
     backdropClass?: string;
+    // 'top' anchors the panel near the top of the viewport (~15vh) instead of
+    // vertically centering it — used by QuickSwitcher's command-palette feel.
+    placement?: 'center' | 'top';
   }>(),
   {
     title: undefined,
     subtitle: undefined,
     width: '440px',
     closeOnBackdrop: true,
-    panelClass: 'bg-[#313338] rounded-xl',
-    backdropClass: 'backdrop:bg-black/70',
+    panelClass: 'bg-app-elevated rounded-custom hairline-t hairline-r hairline-b hairline-l',
+    backdropClass: 'backdrop:bg-black/60 backdrop:backdrop-blur-[2px]',
+    placement: 'center',
   }
 );
 

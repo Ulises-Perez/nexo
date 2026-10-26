@@ -24,22 +24,23 @@ const props = withDefaults(defineProps<{
   username: string;
   avatarUrl?: string | null;
   status?: string;
-  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+  size?: 'xxs' | 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   showStatus?: boolean;
   // Color of the ring around the status dot — should match the surface the
-  // avatar sits on (sidebar default #1a1b1e, profile card/modal #1e1f23).
+  // avatar sits on (sidebar default app.sidebar #1a1715, modal/card app.elevated #221e1c).
   statusBorderColor?: string;
 }>(), {
   size: 'md',
   showStatus: true,
   status: 'offline',
-  statusBorderColor: '#1a1b1e',
+  statusBorderColor: '#1a1715',
 });
 
 const displayLetter = computed(() => props.username?.charAt(0).toUpperCase() || '?');
 
 // [container size, letter size, status dot size] per avatar size.
 const SIZES: Record<NonNullable<typeof props.size>, [string, string, string]> = {
+  xxs: ['w-4 h-4', 'text-[8px]', 'w-1.5 h-1.5'],
   xs: ['w-6 h-6', 'text-[10px]', 'w-2 h-2'],
   sm: ['w-9 h-9', 'text-xs', 'w-2.5 h-2.5'],
   md: ['w-10 h-10', 'text-sm', 'w-3 h-3'],
@@ -77,7 +78,7 @@ const avatarStyle = computed(() => {
 });
 
 const statusColorClass = computed(() => {
-  return props.status === 'online' ? 'bg-emerald-400' : 'bg-gray-500';
+  return props.status === 'online' ? 'bg-emerald-400' : 'bg-app-textMuted';
 });
 </script>
 

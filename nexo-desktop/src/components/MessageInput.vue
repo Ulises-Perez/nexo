@@ -1,9 +1,9 @@
 <template>
-  <div class="px-4 py-4 bg-[#0e0e10]">
+  <div class="px-4 pt-1 pb-4 bg-gradient-to-t from-app-surface via-app-surface to-transparent">
     <!-- Upload zone (visible when files selected) -->
     <div
       v-if="pendingAttachments.length > 0"
-      class="mx-4 mb-2 bg-[#232428] rounded-lg p-3"
+      class="menu-appear mb-2 bg-app-elevated rounded-custom p-3 hairline-t hairline-r hairline-b hairline-l"
       @dragover.prevent
       @drop.prevent="handleDrop"
     >
@@ -18,46 +18,55 @@
             <img
               v-if="attachment.type === 'image' && attachment.status !== 'uploading'"
               :src="attachment.previewUrl"
-              class="w-32 h-32 object-cover rounded-lg"
+              class="w-[88px] h-[88px] object-cover rounded-custom"
             />
             <video
               v-else-if="attachment.type === 'video' && attachment.status !== 'uploading'"
               :src="attachment.previewUrl"
-              class="w-32 h-32 object-cover rounded-lg"
+              class="w-[88px] h-[88px] object-cover rounded-custom"
               muted
             />
-            <div v-else class="w-32 h-32 bg-[#1a1a1f] rounded-lg flex items-center justify-center">
-              <span class="text-4xl">{{ attachment.type === 'audio' ? '🎵' : '📄' }}</span>
+            <div v-else class="w-[88px] h-[88px] bg-black/30 rounded-custom flex items-center justify-center text-app-textMuted">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path v-if="attachment.type === 'audio'" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 19V6l12-3v13M9 19a3 3 0 11-6 0 3 3 0 016 0zm12-3a3 3 0 11-6 0 3 3 0 016 0z" />
+                <path v-else stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+              </svg>
             </div>
 
             <div v-if="attachment.type === 'video' && attachment.status !== 'uploading'" class="absolute inset-0 flex items-center justify-center pointer-events-none">
-              <div class="w-10 h-10 bg-black/50 rounded-full flex items-center justify-center">
-                <span class="text-white text-xl">▶</span>
+              <div class="w-8 h-8 bg-black/50 rounded-full flex items-center justify-center">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 text-white translate-x-px" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M8 5v14l11-7z" />
+                </svg>
               </div>
             </div>
 
             <button
+              type="button"
+              :aria-label="`Quitar ${attachment.file.name}`"
               @click.stop="$emit('remove-attachment', attachment.id)"
-              class="absolute top-1 right-1 w-6 h-6 bg-black/70 rounded-full text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+              class="absolute top-1 right-1 w-6 h-6 bg-black/70 rounded-full text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-app-accent/60"
             >
-              <span class="text-sm font-bold">×</span>
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
             </button>
           </div>
-          <p class="text-[11px] text-gray-400 truncate max-w-[128px] mt-1">{{ attachment.file.name }}</p>
+          <p class="text-[11px] text-app-textMuted truncate max-w-[88px] mt-1">{{ attachment.file.name }}</p>
 
           <!-- Progress for uploading -->
           <div
             v-if="attachment.status === 'uploading'"
-            class="absolute inset-0 bg-black/70 flex items-center justify-center rounded-lg"
+            class="absolute inset-0 bg-black/70 flex items-center justify-center rounded-custom"
           >
-            <div class="w-8 h-8 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+            <div class="w-6 h-6 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
           </div>
 
           <!-- Upload status label: shows exactly where an attachment is stuck -->
           <p
-            class="text-[10px] text-center mt-0.5 max-w-[128px] truncate"
+            class="text-[10px] font-mono text-center mt-0.5 max-w-[88px] truncate"
             :class="{
-              'text-indigo-400': attachment.status === 'pending' || attachment.status === 'uploading',
+              'text-app-accentText': attachment.status === 'pending' || attachment.status === 'uploading',
               'text-red-400': attachment.status === 'error',
               'text-emerald-400': attachment.status === 'completed'
             }"
@@ -65,61 +74,63 @@
             <template v-if="attachment.status === 'pending'">Preparando…</template>
             <template v-else-if="attachment.status === 'uploading'">Subiendo…</template>
             <template v-else-if="attachment.status === 'error'">{{ attachment.error || 'Error al subir' }}</template>
-            <template v-else>Listo ✓</template>
+            <template v-else>Listo</template>
           </p>
         </div>
-      </div>
-
-      <!-- Drop hint -->
-      <div @click="openFilePicker" class="flex items-center justify-center py-1 opacity-50 cursor-pointer hover:opacity-80 transition-opacity">
-        <span class="text-xs text-gray-500">Drop files here or click to add</span>
       </div>
     </div>
 
     <!-- Hidden file input -->
-    <input
-      type="file"
-      ref="fileInput"
-      multiple
-      @change="handleFileSelect"
-      class="hidden"
-    />
+    <input type="file" ref="fileInput" multiple @change="handleFileSelect" class="hidden" />
 
-    <!-- Input Area -->
-    <form @submit.prevent="handleSubmit" class="chat-input-wrapper relative flex items-center">
-      <button type="button" @click="openFilePicker" class="absolute left-3 p-1.5 rounded-lg text-gray-600 hover:text-gray-400 hover:bg-white/[0.06] transition-all duration-200 z-10">
-        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+    <!-- Composer: one well, one row, no internal rules. Actions sit inline; the
+         textarea grows with the text up to six lines before it scrolls. -->
+    <form
+      @submit.prevent="handleSubmit"
+      class="flex items-end gap-1.5 bg-app-sidebar rounded-custom p-1.5 hairline-t hairline-r hairline-b hairline-l transition-shadow duration-150 focus-within:ring-2 focus-within:ring-app-accent/50"
+    >
+      <button
+        type="button"
+        class="composer-action"
+        title="Adjuntar archivo"
+        aria-label="Adjuntar archivo"
+        @click="openFilePicker"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
         </svg>
       </button>
 
-      <input
-        type="text"
+      <textarea
+        ref="composerRef"
         v-model="localMessage"
+        rows="1"
         :disabled="!isInputEnabled"
         :placeholder="placeholder"
-        @input="$emit('typing')"
-        class="chat-input w-full bg-[#1a1b1e] text-white text-[14px] rounded-xl pl-12 pr-24 py-3 focus:outline-none transition-all duration-200 placeholder-gray-600 border border-white/[0.04] focus:border-white/[0.08] disabled:opacity-40 disabled:cursor-not-allowed"
-      />
+        :aria-label="placeholder"
+        class="flex-1 min-w-0 bg-transparent text-[13px] leading-6 text-white placeholder:text-app-textMuted focus:outline-none disabled:opacity-40 disabled:cursor-not-allowed resize-none py-1.5 max-h-40"
+        @input="onInput"
+        @keydown.enter.exact.prevent="handleSubmit"
+      ></textarea>
 
-      <div class="absolute right-2 flex items-center gap-0.5">
-        <button
-          type="submit"
-          :disabled="!canSend"
-          class="send-btn p-2 rounded-xl text-gray-600 transition-all duration-300 disabled:opacity-30"
-          :class="canSend ? 'bg-indigo-500 text-white shadow-lg shadow-indigo-500/25 hover:bg-indigo-400' : 'hover:text-gray-400'"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M3.478 2.405a.75.75 0 00-.926.94l2.432 7.905H13.5a.75.75 0 010 1.5H4.984l-2.432 7.905a.75.75 0 00.926.94 60.519 60.519 0 0018.445-8.986.75.75 0 000-1.218A60.517 60.517 0 003.478 2.405z" />
-          </svg>
-        </button>
-      </div>
+      <button
+        type="submit"
+        :disabled="!canSend"
+        class="composer-send"
+        :class="canSend ? 'bg-app-accent text-white hover:bg-app-accentHover' : 'bg-white/[0.04] text-app-textMuted'"
+        title="Enviar mensaje"
+        aria-label="Enviar mensaje"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M12 5l7 7-7 7" />
+        </svg>
+      </button>
     </form>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, nextTick } from 'vue';
 import type { PendingAttachment } from '../stores/chat/types';
 
 const props = defineProps<{
@@ -137,6 +148,7 @@ const emit = defineEmits<{
 }>();
 
 const fileInput = ref<HTMLInputElement | null>(null);
+const composerRef = ref<HTMLTextAreaElement | null>(null);
 const localMessage = ref('');
 
 const canSend = computed(() => {
@@ -146,6 +158,21 @@ const canSend = computed(() => {
   if (hasAttachmentsInFlight) return false;
   return (hasContent || hasCompletedAttachments) && props.isInputEnabled;
 });
+
+// Grow with the text up to ~6 lines (160px), then scroll. This is the one place
+// where an element is expected to move as you type, so it is the one place a
+// size change is the feedback.
+const resizeComposer = () => {
+  const el = composerRef.value;
+  if (!el) return;
+  el.style.height = 'auto';
+  el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+};
+
+const onInput = () => {
+  resizeComposer();
+  emit('typing');
+};
 
 const handleSubmit = () => {
   const content = localMessage.value.trim();
@@ -173,6 +200,7 @@ const handleSubmit = () => {
   emit('send', content, attachments);
   emit('clear-completed');
   localMessage.value = '';
+  nextTick(resizeComposer);
 };
 
 const openFilePicker = () => {
@@ -197,3 +225,21 @@ async function handleDrop(event: DragEvent) {
   }
 }
 </script>
+
+<style scoped>
+/* Inline composer controls: same radius as the well, tone-only hover, and a
+   press (not a hover) as the only physical feedback. */
+.composer-action {
+  @apply shrink-0 w-8 h-8 flex items-center justify-center rounded-custom text-app-textMuted hover:text-app-textPrimary hover:bg-white/[0.06] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-app-accent/60;
+}
+
+.composer-send {
+  @apply shrink-0 w-8 h-8 flex items-center justify-center rounded-custom transition-colors active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-app-accent/60 disabled:cursor-not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-send:active {
+    transform: none;
+  }
+}
+</style>

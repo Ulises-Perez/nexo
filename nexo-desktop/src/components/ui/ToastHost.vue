@@ -13,7 +13,7 @@
           :key="t.id"
           type="button"
           @click="dismissToast(t.id)"
-          class="text-left px-4 py-3 rounded-lg shadow-2xl border text-[13px] font-medium text-gray-100 transition-colors"
+          class="text-left px-4 py-3 rounded-custom border text-[13px] font-medium text-app-textPrimary transition-colors"
           :class="toastClass(t.type)"
         >
           {{ t.message }}
@@ -41,11 +41,11 @@ watch(() => toastState.toasts.length, (n) => {
 const toastClass = (type: ToastType): string => {
   switch (type) {
     case 'success':
-      return 'bg-[#1e2b21] border-emerald-500/40 hover:bg-[#223325]';
+      return 'bg-app-elevated border-emerald-500/40 hover:bg-white/[0.04]';
     case 'error':
-      return 'bg-[#2b1e1e] border-red-500/40 hover:bg-[#332222]';
+      return 'bg-app-elevated border-red-500/40 hover:bg-white/[0.04]';
     default:
-      return 'bg-[#1e1f23] border-white/[0.08] hover:bg-[#26272c]';
+      return 'bg-app-elevated border-white/[0.08] hover:bg-white/[0.04]';
   }
 };
 </script>

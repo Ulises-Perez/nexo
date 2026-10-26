@@ -29,7 +29,11 @@ _migrations_backup/
 # Agent / internal tooling
 .claude/
 .atl/
-
+.stitch/
+.impeccable/
+.codegraph/
+.pi-run-logs/
+pnpm-lock.yaml
 # Editor / IDE
 .idea/
 .vscode/
@@ -38,3 +42,4 @@ _migrations_backup/
 # OS files
 .DS_Store
 Thumbs.db
+.playwright-mcp/

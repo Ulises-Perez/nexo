@@ -2,12 +2,12 @@
   <BaseModal
     :show="show"
     width="340px"
-    panel-class="relative bg-[#1e1f23] rounded-[24px] border border-white/[0.06] shadow-2xl shadow-black/80 overflow-hidden"
+    panel-class="relative bg-app-elevated rounded-custom hairline-t hairline-r hairline-b hairline-l overflow-hidden"
     @close="$emit('close')"
   >
     <!-- Banner -->
     <div class="h-24 relative" :style="{ background: bannerStyle }">
-      <div class="absolute inset-0 bg-gradient-to-t from-[#1e1f23] to-transparent"></div>
+      <div class="absolute inset-0 bg-gradient-to-t from-app-elevated to-transparent"></div>
     </div>
 
     <!-- Close Button -->
@@ -41,7 +41,7 @@
     <div class="px-4 pb-5 flex flex-col gap-1.5">
       <button
         @click="openSettings"
-        class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-gray-300 hover:bg-indigo-500/10 hover:text-indigo-400 transition-all duration-200 text-[14px] font-semibold w-full text-left font-sans"
+        class="flex items-center gap-3 px-4 py-2.5 rounded-custom text-app-textSecondary hover:bg-app-accentMuted hover:text-app-accentText transition-all duration-200 text-[14px] font-semibold w-full text-left font-sans"
       >
         <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
@@ -53,7 +53,7 @@
 
       <button
         @click="handleLogout"
-        class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-red-400/90 hover:bg-red-500/10 hover:text-red-400 transition-all duration-200 text-[14px] font-semibold w-full text-left font-sans"
+        class="flex items-center gap-3 px-4 py-2.5 rounded-custom text-red-400/90 hover:bg-red-500/10 hover:text-red-400 transition-all duration-200 text-[14px] font-semibold w-full text-left font-sans"
       >
         <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />

@@ -233,7 +233,13 @@ export function registerChatSocketHandlers(socket: Socket, ctx: ChatSocketContex
             await communityStore.fetchCommunities();
         }
 
-        // Si el canal activo ya no existe, limpiar la vista
+        // Si el canal activo (seleccionado) ya no existe, limpiar la vista.
+        // communityStore.activeChannelId is the SELECTION, which may be a
+        // voice channel while a different text room stays joined in the
+        // background (chatStore.activeChannelId, exposed here as
+        // activeChannelId) — only leaveChannel() when the gone channel is
+        // actually the joined text room; otherwise there's nothing to leave,
+        // just clear the stale selection. Either way the cache entry is purged.
         if (communityStore.activeCommunityId && communityStore.activeChannelId) {
             const community = communityStore.communities.find(c => c.id === communityStore.activeCommunityId);
             const stillExists = community?.categories.some(cat =>
@@ -241,7 +247,9 @@ export function registerChatSocketHandlers(socket: Socket, ctx: ChatSocketContex
             );
             if (!stillExists) {
                 const goneChannelId = communityStore.activeChannelId;
-                leaveChannel();
+                if (goneChannelId === activeChannelId.value) {
+                    leaveChannel();
+                }
                 communityStore.setActiveChannel('');
                 cache.purgeChannels([goneChannelId]);
                 cache.persistNow();

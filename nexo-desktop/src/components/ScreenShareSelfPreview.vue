@@ -1,7 +1,7 @@
 <template>
   <div
     v-if="screenShareStore.isSharing"
-    class="fixed bottom-4 right-4 z-30 w-[220px] bg-[#1a1b1e] border border-white/[0.08] rounded-xl shadow-2xl overflow-hidden"
+    class="fixed bottom-4 right-4 z-30 w-[220px] bg-app-elevated shadow-[inset_0_0_0_1px_rgba(255,241,226,0.07)] rounded-custom overflow-hidden"
   >
     <div class="relative">
       <video ref="videoEl" autoplay muted class="w-full h-[124px] object-contain bg-black"></video>
@@ -9,7 +9,7 @@
       <!-- Stats strip -->
       <p
         v-if="statsLine"
-        class="absolute bottom-1 left-1 right-1 text-[10px] leading-tight text-gray-300 bg-black/60 rounded px-1.5 py-0.5 truncate"
+        class="absolute bottom-1 left-1 right-1 text-[10px] leading-tight text-app-textPrimary bg-black/60 rounded px-1.5 py-0.5 truncate"
       >
         {{ statsLine }}
       </p>
@@ -22,7 +22,7 @@
       </p>
       <button
         @click="screenShareStore.stopSharing()"
-        class="text-[11px] text-gray-400 hover:text-red-400 font-medium flex-shrink-0 transition-colors"
+        class="text-[11px] text-app-textSecondary hover:text-red-400 font-medium flex-shrink-0 transition-colors"
       >
         Detener
       </button>
