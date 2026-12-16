@@ -45,11 +45,38 @@ import { corsOrigins } from './config/cors';
 import { createSocketAdapter } from './config/redis';
 import { prisma } from './db/prisma';
 
+const DB_CONNECT_ATTEMPTS = 30;
+const DB_CONNECT_RETRY_MS = 2000;
+
+// Railway Free duerme los servicios por inactividad; al despertar, Postgres
+// tarda unos segundos en aceptar conexiones. Reintentar evita que el backend
+// muera en el arranque en frío con P1001.
+async function connectDatabaseWithRetry(): Promise<void> {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            await prisma.$connect();
+            return;
+        } catch (error) {
+            if (attempt >= DB_CONNECT_ATTEMPTS) throw error;
+            console.warn(`[Nexo Backend] DB no disponible (intento ${attempt}/${DB_CONNECT_ATTEMPTS}); reintentando...`);
+            await new Promise((resolve) => setTimeout(resolve, DB_CONNECT_RETRY_MS));
+        }
+    }
+}
+
 async function main(): Promise<void> {
     // Conectar a la base antes de aceptar tráfico: evita que la primera
     // request/socket de cada arranque en frío pague el costo de conexión
     // de Prisma además del suyo propio.
-    await prisma.$connect();
+    await connectDatabaseWithRetry();
+
+    // Mantiene tráfico saliente hacia Postgres para que Railway Free no
+    // duerma ninguno de los dos servicios tras 5-10 min de inactividad.
+    setInterval(() => {
+        prisma.$queryRawUnsafe('SELECT 1').catch((error) => {
+            console.error('[Nexo Backend] DB keepalive failed:', error);
+        });
+    }, 4 * 60 * 1000).unref();
 
     // Crear el servidor HTTP basado en la app de Express
     server = http.createServer(app);
