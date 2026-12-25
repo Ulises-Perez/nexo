@@ -10,7 +10,7 @@ import {
     getChannelAccessContext,
 } from '../lib/permissions';
 import { MAX_ATTACHMENTS_PER_MESSAGE, MAX_MESSAGE_LENGTH, validateAttachmentInput, type AttachmentInput } from '../lib/attachments';
-import { collectAttachmentKeys, purgeAttachmentObjects } from '../lib/attachmentCleanup';
+import { collectAttachmentKeys, hasKeysOwnedByOthers, purgeAttachmentObjects } from '../lib/attachmentCleanup';
 import { getFriendIds, getCommunityIds } from '../lib/social';
 import {
     addVoiceParticipant,
@@ -251,6 +251,11 @@ export const setupSockets = (io: Server) => {
                     return;
                 }
 
+                if (attachments.length > 0 && await hasKeysOwnedByOthers(attachments.map(a => a.objectKey), userId)) {
+                    respond({ ok: false, error: 'attachment belongs to another user' });
+                    return;
+                }
+
                 const newMessage = await prisma.message.create({
                     data: {
                         content,
@@ -316,14 +321,18 @@ export const setupSockets = (io: Server) => {
 
         // Editar un mensaje propio
         on('edit_message', async (data: { messageId: string; content: string }) => {
-            const { messageId, content } = data;
-            if (!messageId || !content || content.trim() === '') return;
+            const { messageId, content } = data ?? {};
+            if (typeof messageId !== 'string' || !messageId) return;
+            if (typeof content !== 'string' || content.trim() === '' || content.length > MAX_MESSAGE_LENGTH) return;
 
             const message = await prisma.message.findUnique({
                 where: { id: messageId },
                 select: { userId: true, channelId: true }
             });
             if (!message || message.userId !== userId) return;
+            // Authorship is not enough: after leaving, a kick or a ban the
+            // author no longer has access to the channel.
+            if (!await getChannelAccessContext(userId, message.channelId)) return;
 
             const updated = await prisma.message.update({
                 where: { id: messageId },

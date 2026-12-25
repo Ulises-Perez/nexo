@@ -46,10 +46,16 @@ export const emitJoinCommunityRoom = (userId: string, communityId: string) => {
 // severs every realtime tie: cached send permission, voice session and the
 // channel/community rooms of that community.
 export const emitRemovedFromCommunity = async (userId: string, communityId: string, reason: 'kick' | 'ban' | 'deleted') => {
+    io?.to(`user:${userId}`).emit('removed_from_community', { communityId, reason });
+    await evictFromCommunity(userId, communityId);
+};
+
+// Silent half of the above, also used when a user leaves on their own (their
+// client already knows, so no `removed_from_community` notice is shown).
+export const evictFromCommunity = async (userId: string, communityId: string) => {
     invalidateSendContext(userId);
     if (!io) return;
     const server = io;
-    server.to(`user:${userId}`).emit('removed_from_community', { communityId, reason });
 
     try {
         const channels = await prisma.channel.findMany({
