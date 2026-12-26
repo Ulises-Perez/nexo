@@ -8,6 +8,7 @@ import { useDMState } from './chat/dms';
 import { useAttachments } from './chat/attachments';
 import { registerChatSocketHandlers } from './chat/socketHandlers';
 import { clearPersistedCache, NEXO_LAST_LOCATION_KEY } from '../composables/persistedCache';
+import { toast } from '../composables/useToast';
 import type { ChatMessage, MessageAttachment } from './chat/types';
 
 // Re-exported wholesale so existing imports like
@@ -114,9 +115,12 @@ export const useChatStore = defineStore('chat', () => {
         socket.value.timeout(10000).emit(
             'send_message',
             { channelId, content: content.trim(), attachments: messageAttachments || [], clientNonce },
-            (err: Error | null, res?: { ok: boolean }) => {
+            (err: Error | null, res?: { ok: boolean; code?: 'rate_limited' }) => {
                 if (!cache.isPendingSend(clientNonce)) return; // ya reconciliado por new_message
                 if (err || !res?.ok) cache.markSendFailed(clientNonce);
+                if (res?.code === 'rate_limited') {
+                    toast.error('Estás enviando mensajes demasiado rápido. Espera unos segundos.');
+                }
                 // res.ok === true: no hacer nada — el evento new_message hace el swap.
             }
         );
