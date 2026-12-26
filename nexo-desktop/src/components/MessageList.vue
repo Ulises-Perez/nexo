@@ -69,8 +69,13 @@
               @keydown.enter.prevent="confirmEdit(row.msg)"
               @keydown.esc="cancelEdit"
               class="w-full bg-app-elevated text-white text-[13px] rounded-custom px-3 py-2 focus:outline-none shadow-[inset_0_0_0_1px_rgba(255,241,226,0.07)] focus:border-app-accent/50"
+              :aria-invalid="editTooLong"
+              :aria-describedby="editTooLong ? `edit-error-${row.msg.id}` : undefined"
             />
-            <p class="text-[11px] text-app-textMuted mt-1">
+            <p v-if="editTooLong" :id="`edit-error-${row.msg.id}`" role="alert" class="text-[11px] text-red-400 mt-1">
+              El mensaje supera los {{ MAX_MESSAGE_LENGTH }} caracteres (tiene {{ editLength }}). Acórtalo para guardar · Esc para cancelar
+            </p>
+            <p v-else class="text-[11px] text-app-textMuted mt-1">
               Enter para <span class="text-app-accentText">guardar</span> · Esc para <span class="text-app-accentText">cancelar</span>
             </p>
           </div>
@@ -166,6 +171,12 @@ const profileStore = useUserProfileStore();
 const editingId = ref<string | null>(null);
 const editingContent = ref('');
 
+// Mismo límite que el backend (lib/attachments.ts), que descarta sin avisar
+// las ediciones más largas.
+const MAX_MESSAGE_LENGTH = 4000;
+const editLength = computed(() => editingContent.value.trim().length);
+const editTooLong = computed(() => editLength.value > MAX_MESSAGE_LENGTH);
+
 // Abrir el perfil del autor del mensaje (con contexto de comunidad si no es un DM)
 const openProfile = (msg: ChatMessage) => {
   const communityId = chatStore.activeDMUser ? undefined : communityStore.activeCommunityId || undefined;
@@ -199,6 +210,8 @@ const cancelEdit = () => {
 const confirmEdit = (msg: ChatMessage) => {
   const content = editingContent.value.trim();
   if (content && content !== decodeHtmlEntities(msg.content)) {
+    // El editor queda abierto para no perder el texto.
+    if (editTooLong.value) return;
     chatStore.editMessage(msg.id, content);
   }
   cancelEdit();
