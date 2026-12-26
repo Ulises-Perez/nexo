@@ -1,9 +1,10 @@
 import { prisma } from '../db/prisma';
-import { Permissions, ALL_PERMISSIONS, requirePermission, invalidateSendContext } from '../lib/permissions';
+import { Permissions, ALL_PERMISSIONS, requirePermission } from '../lib/permissions';
 import {
     emitCommunityUpdated,
     emitMemberJoined,
     emitJoinCommunityRoom,
+    evictFromCommunity,
     getIO,
     MemberJoinedPayload,
 } from '../sockets/io';
@@ -231,9 +232,10 @@ export async function leaveCommunity(userId: string, communityId: string) {
     });
     if (count === 0) throw notFound('You are not a member of this community');
 
-    // Drop any cached access/send context for this user+channel pair so a
-    // stale 30s-TTL entry can't let them keep sending/joining after leaving.
-    invalidateSendContext(userId);
+    // Same cleanup as a kick/ban: drops the cached send context, the voice
+    // session and every channel/community room, so an open socket stops
+    // receiving this community's messages.
+    await evictFromCommunity(userId, communityId);
 
     return { success: true, message: 'Successfully left the community' };
 }

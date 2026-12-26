@@ -65,6 +65,63 @@ export async function collectAttachmentKeys(scope: AttachmentScope): Promise<str
     }
 }
 
+// Every url an object key can be served from.
+function urlsForKeys(keys: string[]): string[] {
+    return getAllowedCdnPrefixes().flatMap((prefix) => keys.map((key) => `${prefix}${key}`));
+}
+
+// Whether any of these keys already backs something owned by another user: a
+// message attachment, or a profile/community image (banners go through the
+// same upload flow). Stops a user from attaching someone else's file.
+export async function hasKeysOwnedByOthers(keys: string[], userId: string): Promise<boolean> {
+    const urls = urlsForKeys(keys);
+    const [attachment, user, community] = await Promise.all([
+        prisma.attachment.findFirst({
+            where: {
+                OR: [{ objectKey: { in: keys } }, { url: { in: urls } }],
+                message: { userId: { not: userId } },
+            },
+            select: { id: true },
+        }),
+        prisma.user.findFirst({
+            where: { id: { not: userId }, OR: [{ bannerUrl: { in: urls } }, { avatarUrl: { in: urls } }] },
+            select: { id: true },
+        }),
+        prisma.community.findFirst({
+            where: { ownerId: { not: userId }, iconUrl: { in: urls } },
+            select: { id: true },
+        }),
+    ]);
+    return !!(attachment || user || community);
+}
+
+// Drops the keys something still points at, so purging one message never
+// breaks another message, a banner, an avatar or a community icon.
+async function withoutReferencedKeys(keys: string[]): Promise<string[]> {
+    const urls = urlsForKeys(keys);
+    const [attachments, users, communities] = await Promise.all([
+        prisma.attachment.findMany({
+            where: { OR: [{ objectKey: { in: keys } }, { url: { in: urls } }] },
+            select: { objectKey: true, url: true },
+        }),
+        prisma.user.findMany({
+            where: { OR: [{ bannerUrl: { in: urls } }, { avatarUrl: { in: urls } }] },
+            select: { bannerUrl: true, avatarUrl: true },
+        }),
+        prisma.community.findMany({ where: { iconUrl: { in: urls } }, select: { iconUrl: true } }),
+    ]);
+
+    const referenced = new Set<string | null>();
+    for (const a of attachments) referenced.add(a.objectKey).add(deriveKeyFromUrl(a.url));
+    for (const u of users) {
+        if (u.bannerUrl) referenced.add(deriveKeyFromUrl(u.bannerUrl));
+        if (u.avatarUrl) referenced.add(deriveKeyFromUrl(u.avatarUrl));
+    }
+    for (const c of communities) if (c.iconUrl) referenced.add(deriveKeyFromUrl(c.iconUrl));
+
+    return keys.filter((key) => !referenced.has(key));
+}
+
 // Fire-and-forget: batches keys to the upload worker's delete endpoint.
 // Never throws — callers use this after their own delete has already
 // succeeded, so a purge failure only leaves orphaned R2 objects behind (the
@@ -80,21 +137,30 @@ export function purgeAttachmentObjects(keys: string[]): void {
     }
 
     for (let i = 0; i < keys.length; i += DELETE_BATCH_SIZE) {
-        const batch = keys.slice(i, i + DELETE_BATCH_SIZE);
-        globalThis.fetch(`${workerUrl}/api/upload/delete`, {
+        void purgeBatch(keys.slice(i, i + DELETE_BATCH_SIZE), workerUrl, workerSecret);
+    }
+}
+
+async function purgeBatch(keys: string[], workerUrl: string, workerSecret: string): Promise<void> {
+    try {
+        // If this lookup fails nothing is purged: an orphaned object is
+        // recoverable, a deleted one is not.
+        const batch = await withoutReferencedKeys([...new Set(keys)]);
+        if (batch.length === 0) return;
+
+        const res = await globalThis.fetch(`${workerUrl}/api/upload/delete`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
                 Authorization: `Bearer ${workerSecret}`,
             },
             body: JSON.stringify({ keys: batch }),
-        }).then(async (res) => {
-            if (!res.ok) {
-                const text = await res.text().catch(() => '');
-                console.error(`[AttachmentCleanup] purge batch failed (${res.status}): ${text}`);
-            }
-        }).catch((error) => {
-            console.error('[AttachmentCleanup] purge batch request failed:', error);
         });
+        if (!res.ok) {
+            const text = await res.text().catch(() => '');
+            console.error(`[AttachmentCleanup] purge batch failed (${res.status}): ${text}`);
+        }
+    } catch (error) {
+        console.error('[AttachmentCleanup] purge batch request failed:', error);
     }
 }
