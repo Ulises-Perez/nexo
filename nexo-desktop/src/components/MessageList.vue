@@ -62,21 +62,22 @@
 
           <!-- Edición inline -->
           <div v-if="editingId === row.msg.id" class="my-1">
-            <input
+            <textarea
               :id="`edit-input-${row.msg.id}`"
-              type="text"
+              rows="1"
               v-model="editingContent"
-              @keydown.enter.prevent="confirmEdit(row.msg)"
+              @input="resizeEditor($event.target as HTMLTextAreaElement)"
+              @keydown.enter.exact.prevent="confirmEdit(row.msg)"
               @keydown.esc="cancelEdit"
-              class="w-full bg-app-elevated text-white text-[13px] rounded-custom px-3 py-2 focus:outline-none shadow-[inset_0_0_0_1px_rgba(255,241,226,0.07)] focus:border-app-accent/50"
+              class="block w-full max-h-60 resize-none leading-6 bg-app-elevated text-white text-[13px] rounded-custom px-3 py-2 focus:outline-none shadow-[inset_0_0_0_1px_rgba(255,241,226,0.07)] focus:border-app-accent/50"
               :aria-invalid="editTooLong"
               :aria-describedby="editTooLong ? `edit-error-${row.msg.id}` : undefined"
-            />
+            ></textarea>
             <p v-if="editTooLong" :id="`edit-error-${row.msg.id}`" role="alert" class="text-[11px] text-red-400 mt-1">
               El mensaje supera los {{ MAX_MESSAGE_LENGTH }} caracteres (tiene {{ editLength }}). Acórtalo para guardar · Esc para cancelar
             </p>
             <p v-else class="text-[11px] text-app-textMuted mt-1">
-              Enter para <span class="text-app-accentText">guardar</span> · Esc para <span class="text-app-accentText">cancelar</span>
+              Enter para <span class="text-app-accentText">guardar</span> · Shift+Enter para <span class="text-app-accentText">salto de línea</span> · Esc para <span class="text-app-accentText">cancelar</span>
             </p>
           </div>
 
@@ -156,7 +157,7 @@ import { useUserProfileStore } from '../stores/userProfile';
 import { decodeHtmlEntities } from '../composables/decodeHtmlEntities';
 import type { ChatMessage } from '../stores/chat';
 import { useMessageRows } from '../composables/useMessageRows';
-import { getUsernameColor } from '../composables/messageFormat';
+import { getUsernameColor, MAX_MESSAGE_LENGTH } from '../composables/messageFormat';
 import { dialog } from '../composables/useDialog';
 
 const props = defineProps<{
@@ -171,9 +172,6 @@ const profileStore = useUserProfileStore();
 const editingId = ref<string | null>(null);
 const editingContent = ref('');
 
-// Mismo límite que el backend (lib/attachments.ts), que descarta sin avisar
-// las ediciones más largas.
-const MAX_MESSAGE_LENGTH = 4000;
 const editLength = computed(() => editingContent.value.trim().length);
 const editTooLong = computed(() => editLength.value > MAX_MESSAGE_LENGTH);
 
@@ -194,11 +192,20 @@ const canModerate = computed(() => {
 const canEdit = (msg: ChatMessage) => !msg.pending && !msg.failed && msg.userId === authStore.user?.id;
 const canDelete = (msg: ChatMessage) => !msg.pending && !msg.failed && (msg.userId === authStore.user?.id || canModerate.value);
 
+// El editor crece con el texto hasta su max-height y luego hace scroll.
+const resizeEditor = (el: HTMLTextAreaElement) => {
+  el.style.height = 'auto';
+  el.style.height = `${el.scrollHeight}px`;
+};
+
 const startEdit = (msg: ChatMessage) => {
   editingId.value = msg.id;
   editingContent.value = decodeHtmlEntities(msg.content);
   nextTick(() => {
-    document.getElementById(`edit-input-${msg.id}`)?.focus();
+    const el = document.getElementById(`edit-input-${msg.id}`) as HTMLTextAreaElement | null;
+    if (!el) return;
+    resizeEditor(el);
+    el.focus();
   });
 };
 

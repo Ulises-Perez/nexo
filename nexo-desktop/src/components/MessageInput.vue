@@ -83,6 +83,10 @@
     <!-- Hidden file input -->
     <input type="file" ref="fileInput" multiple @change="handleFileSelect" class="hidden" />
 
+    <p v-if="tooLong" id="composer-error" role="alert" class="text-[11px] text-red-400 mb-1">
+      El mensaje supera los {{ MAX_MESSAGE_LENGTH }} caracteres (tiene {{ contentLength }}). Acórtalo para enviarlo.
+    </p>
+
     <!-- Composer: one well, one row, no internal rules. Actions sit inline; the
          textarea grows with the text up to six lines before it scrolls. -->
     <form
@@ -108,6 +112,8 @@
         :disabled="!isInputEnabled"
         :placeholder="placeholder"
         :aria-label="placeholder"
+        :aria-invalid="tooLong"
+        :aria-describedby="tooLong ? 'composer-error' : undefined"
         class="flex-1 min-w-0 bg-transparent text-[13px] leading-6 text-white placeholder:text-app-textMuted focus:outline-none disabled:opacity-40 disabled:cursor-not-allowed resize-none py-1.5 max-h-40"
         @input="onInput"
         @keydown.enter.exact.prevent="handleSubmit"
@@ -132,6 +138,7 @@
 <script setup lang="ts">
 import { ref, computed, nextTick } from 'vue';
 import type { PendingAttachment } from '../stores/chat/types';
+import { MAX_MESSAGE_LENGTH } from '../composables/messageFormat';
 
 const props = defineProps<{
   isInputEnabled: boolean;
@@ -151,11 +158,14 @@ const fileInput = ref<HTMLInputElement | null>(null);
 const composerRef = ref<HTMLTextAreaElement | null>(null);
 const localMessage = ref('');
 
+const contentLength = computed(() => localMessage.value.trim().length);
+const tooLong = computed(() => contentLength.value > MAX_MESSAGE_LENGTH);
+
 const canSend = computed(() => {
   const hasContent = localMessage.value.trim().length > 0;
   const hasCompletedAttachments = props.pendingAttachments.some(a => a.status === 'completed');
   const hasAttachmentsInFlight = props.pendingAttachments.some(a => a.status === 'pending' || a.status === 'uploading');
-  if (hasAttachmentsInFlight) return false;
+  if (hasAttachmentsInFlight || tooLong.value) return false;
   return (hasContent || hasCompletedAttachments) && props.isInputEnabled;
 });
 
@@ -181,7 +191,8 @@ const handleSubmit = () => {
   // the submit button disabled, so this only needs to gather what's ready.
   const hasCompleted = props.pendingAttachments.some(a => a.status === 'completed');
 
-  if (!content && !hasCompleted) {
+  // Si es demasiado largo se queda en el cuadro, con el aviso visible.
+  if ((!content && !hasCompleted) || tooLong.value) {
     return;
   }
 

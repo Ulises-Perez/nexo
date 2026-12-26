@@ -3,6 +3,10 @@
 // duplicating logic, and so MessageList's template no longer calls them
 // per-row (that work is precomputed once per message instead).
 
+// Mismo límite que el backend (lib/attachments.ts): rechaza los mensajes más
+// largos y descarta sin avisar las ediciones.
+export const MAX_MESSAGE_LENGTH = 4000;
+
 // Timestamp-based: avoid re-parsing the same createdAt string twice when the
 // caller already has both messages' parsed timestamps at hand.
 export const isSameDayMs = (t1: number, t2: number): boolean => {
