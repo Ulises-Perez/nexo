@@ -133,16 +133,33 @@ export const useChatStore = defineStore('chat', () => {
         });
     };
 
+    // El cambio ya está en pantalla: esperar la confirmación y deshacerlo si
+    // el servidor lo rechaza o no responde.
+    const emitMutation = (event: string, payload: { messageId: string; content?: string }, channelId: string, failure: string) => {
+        const { messageId } = payload;
+        socket.value!.timeout(10000).emit(event, payload, (err: Error | null, res?: { ok: boolean }) => {
+            if (res?.ok) return cache.confirmMutation(messageId);
+            // Sin respuesta pero el broadcast ya lo confirmó: nada que deshacer.
+            if (err && !cache.isMutationPending(messageId)) return;
+            cache.revertMutation(channelId, messageId);
+            toast.error(failure);
+        });
+    };
+
     // Editar un mensaje propio
     const editMessage = (messageId: string, content: string) => {
         if (!socket.value || !content.trim()) return;
-        socket.value.emit('edit_message', { messageId, content: content.trim() });
+        const channelId = activeChannelId.value;
+        cache.editOptimistically(channelId, messageId, content.trim());
+        emitMutation('edit_message', { messageId, content: content.trim() }, channelId, 'No se pudo editar el mensaje.');
     };
 
     // Eliminar un mensaje (propio o con permiso de moderación)
     const deleteMessage = (messageId: string) => {
         if (!socket.value) return;
-        socket.value.emit('delete_message', { messageId });
+        const channelId = activeChannelId.value;
+        cache.deleteOptimistically(channelId, messageId);
+        emitMutation('delete_message', { messageId }, channelId, 'No se pudo eliminar el mensaje.');
     };
 
     // Avisar que estoy escribiendo (con throttle de 2s)
@@ -217,6 +234,7 @@ export const useChatStore = defineStore('chat', () => {
         activeChannelId,
         activeDMUser: dms.activeDMUser,
         conversations: dms.conversations,
+        hasFetchedConversations: dms.hasFetchedConversations,
         isLoadingHistory: cache.isLoadingHistory,
         shouldShowFriends,
         homeView,
@@ -224,6 +242,8 @@ export const useChatStore = defineStore('chat', () => {
         getUnreadCount: dms.getUnreadCount,
         getLastMessage: dms.getLastMessage,
         fetchMessages: cache.fetchMessages,
+        prefetchMessages: cache.prefetchMessages,
+        hasRoomToPrefetch: cache.hasRoomToPrefetch,
         loadOlderMessages: cache.loadOlderMessages,
         getHasMoreOlder: cache.getHasMoreOlder,
         fetchDMConversations: dms.fetchDMConversations,

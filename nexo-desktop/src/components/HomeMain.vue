@@ -31,8 +31,14 @@
     <main class="flex-1 overflow-y-auto px-6 py-5">
       <!-- Friends list -->
       <template v-if="activeTab === 'online' || activeTab === 'all'">
+        <!-- Primera carga sin caché: todavía no se sabe si hay amigos -->
+        <div v-if="friendsStore.friends.length === 0 && !friendsStore.hasFetched" class="h-full flex items-center justify-center text-[12.5px] text-app-textMuted gap-2">
+          <div class="w-4 h-4 border-2 border-white/10 border-t-app-accent rounded-full animate-spin"></div>
+          Cargando amigos…
+        </div>
+
         <!-- No friends at all: full empty state -->
-        <div v-if="friendsStore.friends.length === 0" class="flex-1 h-full flex flex-col items-center justify-center text-center gap-4">
+        <div v-else-if="friendsStore.friends.length === 0" class="flex-1 h-full flex flex-col items-center justify-center text-center gap-4">
           <div class="w-16 h-16 rounded-custom bg-white/[0.04] flex items-center justify-center">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-app-textMuted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
@@ -61,6 +67,8 @@
               :key="friend.id"
               class="group flex items-center justify-between gap-2 px-2.5 py-2 rounded-custom hover:bg-white/[0.04] cursor-pointer transition-colors"
               @click="chatStore.openDM(friend)"
+              @pointerenter="prefetchDM(friend.id)"
+              @pointerleave="cancelPrefetch"
             >
               <div class="flex items-center gap-2.5 min-w-0">
                 <UserAvatar :username="friend.username" :avatarUrl="friend.avatarUrl" :status="friend.status" size="sm" />
@@ -113,7 +121,7 @@
 
         <!-- Search Results -->
         <div v-if="searchQuery.trim()" class="mt-3">
-          <div v-if="friendsStore.isSearching" class="text-app-textMuted text-[12.5px] py-2 flex items-center gap-2">
+          <div v-if="friendsStore.searchResults.length === 0 && (isTyping || friendsStore.isSearching)" class="text-app-textMuted text-[12.5px] py-2 flex items-center gap-2">
             <div class="w-4 h-4 border-2 border-white/10 border-t-app-accent rounded-full animate-spin"></div>
             Buscando…
           </div>
@@ -162,6 +170,7 @@ import { useFriendsStore } from '../stores/friends';
 import { useChatStore } from '../stores/chat';
 import { useUserProfileStore } from '../stores/userProfile';
 import UserAvatar from './UserAvatar.vue';
+import { prefetchDM, cancelPrefetch } from '../composables/prefetch';
 
 const friendsStore = useFriendsStore();
 const chatStore = useChatStore();
@@ -196,27 +205,40 @@ const filteredFriends = computed(() => {
   return { title: 'Todos los amigos', count: friendsStore.friends.length, list: friendsStore.friends };
 });
 
+// Entre la tecla y la búsqueda no hay que anunciar "sin resultados".
+const isTyping = ref(false);
+
 const onSearchInput = () => {
   if (searchTimeout) clearTimeout(searchTimeout);
+  isTyping.value = true;
   searchTimeout = setTimeout(() => {
+    isTyping.value = false;
     friendsStore.searchUsers(searchQuery.value);
-  }, 300);
+  }, 200);
 };
 
 const sendRequest = async (userId: string) => {
   requestError.value = '';
+  // Confirmación inmediata; si el servidor la rechaza, se reemplaza por el error.
+  const query = searchQuery.value;
+  const results = friendsStore.searchResults;
+  requestSent.value = true;
+  searchQuery.value = '';
+  friendsStore.clearSearch();
+  if (requestSentTimeout) clearTimeout(requestSentTimeout);
+  requestSentTimeout = setTimeout(() => {
+    requestSent.value = false;
+    requestSentTimeout = null;
+  }, 4000);
+
   const result = await friendsStore.sendFriendRequest(userId);
-  if (result.success) {
-    requestSent.value = true;
-    searchQuery.value = '';
-    friendsStore.clearSearch();
-    if (requestSentTimeout) clearTimeout(requestSentTimeout);
-    requestSentTimeout = setTimeout(() => {
-      requestSent.value = false;
-      requestSentTimeout = null;
-    }, 4000);
-  } else {
-    requestError.value = result.error || 'Error al enviar solicitud';
+  if (result.success) return;
+  requestSent.value = false;
+  requestError.value = result.error || 'Error al enviar solicitud';
+  // Devolver la búsqueda, salvo que ya se esté escribiendo otra.
+  if (!searchQuery.value) {
+    searchQuery.value = query;
+    friendsStore.searchResults = results;
   }
 };
 

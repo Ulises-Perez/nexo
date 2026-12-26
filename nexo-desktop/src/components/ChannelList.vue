@@ -56,6 +56,8 @@
         <div v-for="channel in category.channels" :key="channel.id" class="min-w-0">
           <div
             @click="handleChannelClick(channel)"
+            @pointerenter="channel.type !== 'voice' && prefetchChannel(channel.id)"
+            @pointerleave="cancelPrefetch"
             @keydown="handleChannelKeydown($event, channel)"
             role="button"
             tabindex="0"
@@ -240,6 +242,7 @@ import RenameDeleteModal from './RenameDeleteModal.vue';
 import VoiceParticipantMenu from './VoiceParticipantMenu.vue';
 import { dialog } from '../composables/useDialog';
 import { toast } from '../composables/useToast';
+import { prefetchChannel, cancelPrefetch } from '../composables/prefetch';
 
 const props = defineProps<{
   categories: Category[];

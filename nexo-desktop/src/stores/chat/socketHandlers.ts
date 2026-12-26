@@ -88,6 +88,11 @@ export function registerChatSocketHandlers(socket: Socket, ctx: ChatSocketContex
             void cache.revalidateMessages(channelId);
         }
         void dms.fetchDMConversations();
+        // Lo emitido mientras no había conexión se perdió: resincronizar.
+        const friendsStore = useFriendsStore();
+        void friendsStore.fetchFriends();
+        void friendsStore.fetchPendingRequests();
+        void useCommunityStore().fetchCommunities();
     };
     socket.io.on('reconnect', handleReconnect);
 

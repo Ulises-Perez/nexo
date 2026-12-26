@@ -802,6 +802,28 @@ export const useCommunityStore = defineStore('community', () => {
         }
     };
 
+    // Precarga (hover o tiempo ocioso) de los miembros de una comunidad aún sin
+    // caché, sin desalojar a ninguna otra.
+    const prefetchingMembers = new Set<string>();
+    const prefetchMembers = async (communityId: string) => {
+        const authStore = useAuthStore();
+        const token = authStore.token;
+        if (!token || membersCache.value.has(communityId) || prefetchingMembers.has(communityId)) return;
+        if (membersCache.value.size >= MAX_CACHED_MEMBER_COMMUNITIES) return;
+        prefetchingMembers.add(communityId);
+        try {
+            const response = await api.get(`/communities/${communityId}/members`);
+            if (authStore.token !== token || membersCache.value.has(communityId)) return;
+            if (!communities.value.some(c => c.id === communityId)) return;
+            membersFetchedAt.value.set(communityId, Date.now());
+            touchMembersCache(communityId, response.data);
+        } catch (error) {
+            console.error('Error prefetching members:', error);
+        } finally {
+            prefetchingMembers.delete(communityId);
+        }
+    };
+
     // Color del rol más alto (con color) de cada miembro de la comunidad
     // activa, precomputado una vez por cambio de activeMembers en vez de un
     // .find() por fila en cada render de MessageList/MemberList.
@@ -858,6 +880,7 @@ export const useCommunityStore = defineStore('community', () => {
         loadActiveMembers,
         addActiveMember,
         getMembersCached,
+        prefetchMembers,
         memberRoleColorMap,
         getMemberRoleColor,
         applyCommunityChange,
