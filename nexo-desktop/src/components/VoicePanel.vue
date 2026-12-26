@@ -82,17 +82,11 @@
         </svg>
       </button>
 
-      <button
-        type="button"
-        class="p-2 rounded-custom transition-colors focus-visible:ring-2 focus-visible:ring-app-accent/60"
-        :class="screenShareStore.isSharing ? 'text-emerald-400 bg-emerald-500/10' : 'text-app-textSecondary hover:text-white hover:bg-white/[0.06]'"
-        :title="screenShareStore.isSharing ? 'Dejar de compartir pantalla' : 'Compartir pantalla'"
-        @click="toggleShare"
-      >
-        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-        </svg>
-      </button>
+      <ScreenShareButton
+        class="p-2 rounded-custom"
+        idle-class="text-app-textSecondary hover:text-white hover:bg-white/[0.06]"
+        icon-class="w-4 h-4"
+      />
 
       <button
         type="button"
@@ -105,44 +99,22 @@
         </svg>
       </button>
     </div>
-
-    <ScreenShareQualityModal
-      :show="showQualityPicker"
-      @close="showQualityPicker = false"
-      @confirm="onQualityConfirm"
-    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import { useVoiceStore } from '../stores/voice';
 import type { VoiceParticipant } from '../stores/voice';
 import { useScreenShareStore } from '../stores/screenShare';
 import { SCREEN_SHARE_PRESETS } from '../lib/screenShare/presets';
-import type { ScreenShareOptions } from '../lib/screenShare/presets';
 import UserAvatar from './UserAvatar.vue';
-import ScreenShareQualityModal from './ScreenShareQualityModal.vue';
+import ScreenShareButton from './ScreenShareButton.vue';
 
 const voiceStore = useVoiceStore();
 const screenShareStore = useScreenShareStore();
 
-const showQualityPicker = ref(false);
-
 const participants = computed(() => voiceStore.getParticipants(voiceStore.connectedChannelId));
-
-const toggleShare = () => {
-  if (screenShareStore.isSharing) {
-    screenShareStore.stopSharing();
-  } else {
-    showQualityPicker.value = true;
-  }
-};
-
-const onQualityConfirm = (options: ScreenShareOptions) => {
-  showQualityPicker.value = false;
-  screenShareStore.startSharing(options);
-};
 
 const watchParticipant = (participant: VoiceParticipant) => {
   if (!participant.shareId) return;
