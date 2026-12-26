@@ -23,6 +23,7 @@ import {
     setParticipantSharing,
     getVoiceStates,
 } from './voiceState';
+import { takeMessageSlot } from '../config/rateLimit';
 
 // Offline announcements are debounced: a user whose last socket drops gets a
 // short grace window to come back (app restart, network blip, backend
@@ -190,12 +191,12 @@ export const setupSockets = (io: Server) => {
 
         on('send_message', async (
             data: { channelId: string; content: string; attachments?: unknown[]; clientNonce?: string },
-            ack?: (res: { ok: boolean; messageId?: string; error?: string }) => void
+            ack?: (res: { ok: boolean; messageId?: string; code?: 'rate_limited'; error?: string }) => void
         ) => {
             // Older clients don't pass an ack callback; guard against double-ack
             // between the success path and the catch block below.
             let acked = false;
-            const respond = (res: { ok: boolean; messageId?: string; error?: string }) => {
+            const respond = (res: { ok: boolean; messageId?: string; code?: 'rate_limited'; error?: string }) => {
                 if (acked) return;
                 acked = true;
                 ack?.(res);
@@ -240,6 +241,12 @@ export const setupSockets = (io: Server) => {
                 if (content.trim() === '' && attachments.length === 0) {
                     console.log(`[Socket.io] send_message cancelado: datos vacíos`);
                     respond({ ok: false, error: 'message is empty' });
+                    return;
+                }
+
+                // Antes de tocar la base: una ráfaga rechazada no cuesta consultas.
+                if (!takeMessageSlot(userId)) {
+                    respond({ ok: false, code: 'rate_limited', error: 'sending messages too fast' });
                     return;
                 }
 
