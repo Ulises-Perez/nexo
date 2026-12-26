@@ -41,6 +41,11 @@
               <path d="M21 19a2 2 0 01-2 2h-1a2 2 0 01-2-2v-3a2 2 0 012-2h3zM3 19a2 2 0 002 2h1a2 2 0 002-2v-3a2 2 0 00-2-2H3z" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </button>
+          <ScreenShareButton
+            class="p-1.5 rounded"
+            idle-class="hover:bg-white/10 hover:text-white"
+            icon-class="w-3.5 h-3.5"
+          />
           <button
             type="button"
             class="p-1.5 rounded hover:bg-red-500/20 hover:text-red-400 transition-colors text-app-textMuted focus-visible:ring-2 focus-visible:ring-app-accent/60"
@@ -61,6 +66,7 @@
 import { computed } from 'vue';
 import { useVoiceStore } from '../stores/voice';
 import { useCommunityStore } from '../stores/community';
+import ScreenShareButton from './ScreenShareButton.vue';
 
 // Kept for the parent's import: the sidebar no longer owns the view state
 // (the rail does), but Dashboard still types its legacy ref with it.

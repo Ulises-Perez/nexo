@@ -301,11 +301,13 @@ export const useScreenShareStore = defineStore('screenShare', () => {
 
             const answer = await pc.createAnswer();
             await pc.setLocalDescription(answer);
-            if (videoSender) await applyEncodingCaps(videoSender, preset, currentShareOptions.optimizeFor);
+            // La respuesta sale antes de cualquier otra espera: si los
+            // candidatos ICE llegan primero, el espectador los descarta.
             socket.emit('voice_signal', {
                 to: watcherSocketId,
                 signal: { type: 'answer', kind: 'screen', shareId: localShareId.value, sdp: pc.localDescription },
             });
+            if (videoSender) await applyEncodingCaps(videoSender, preset, currentShareOptions.optimizeFor);
 
             const sampler = createStatsSampler(pc, 'outbound', (snap) => {
                 shareStatsBySocket.set(watcherSocketId, snap);
