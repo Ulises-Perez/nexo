@@ -150,11 +150,14 @@
                 <label
                   v-for="perm in permissionList"
                   :key="perm.flag"
-                  class="flex items-start gap-3 p-2.5 rounded-custom bg-app-sidebar hover:bg-white/[0.06] cursor-pointer transition-colors"
+                  class="flex items-start gap-3 p-2.5 rounded-custom bg-app-sidebar transition-colors"
+                  :class="canGrant(perm.flag) ? 'cursor-pointer hover:bg-white/[0.06]' : 'opacity-50 cursor-not-allowed'"
+                  :title="canGrant(perm.flag) ? undefined : 'Solo puedes cambiar permisos que tú tienes'"
                 >
                   <input
                     type="checkbox"
                     :checked="(roleForm.permissions & perm.flag) === perm.flag"
+                    :disabled="!canGrant(perm.flag)"
                     @change="togglePermission(perm.flag)"
                     class="mt-0.5 accent-app-accent"
                   />
@@ -456,6 +459,10 @@ const startCreateRole = () => {
   isNewRole.value = true;
   roleForm.value = { name: '', color: '#a79c92', permissions: 0 };
 };
+
+// The server only lets you grant or revoke permissions you hold yourself
+const canGrant = (flag: number) =>
+  !!props.community && communityStore.can(flag, props.community.id);
 
 const togglePermission = (flag: number) => {
   if (!roleForm.value) return;
