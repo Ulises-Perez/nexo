@@ -74,7 +74,7 @@ Nexo is a personal project built as a monorepo with three independent parts: a *
 │       ├── index.ts          # Worker entrypoint
 │       ├── presign.ts        # Presigned URL generation
 │       └── validation.ts     # Upload validation
-└── docs/                     # Design notes & feature plans
+└── odd/tasks/                # Design notes & feature plans
 ```
 
 ## Getting started
@@ -102,7 +102,7 @@ pnpm dev                      # start the API in watch mode
 ```bash
 cd nexo-desktop
 pnpm install
-cp .env.example .env          # then point it at your API/worker URLs
+cp .env.example .env          # then point it at your API
 pnpm tauri dev                # run the desktop app
 ```
 
@@ -131,9 +131,8 @@ pnpm deploy                   # deploy to Cloudflare
 
 | Variable | Description |
 | --- | --- |
-| `VITE_API_URL` | Base URL of the Nexo REST API |
+| `VITE_API_URL` | Base URL of the Nexo REST API, including `/api` |
 | `VITE_SOCKET_URL` | URL of the Socket.io real-time server |
-| `VITE_UPLOAD_URL` | URL of the Cloudflare upload worker |
 
 ## Available scripts
 
