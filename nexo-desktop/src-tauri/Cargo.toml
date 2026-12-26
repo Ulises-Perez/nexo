@@ -1,6 +1,6 @@
 [package]
 name = "nexo-desktop"
-version = "0.1.8"
+version = "0.1.9"
 description = "Nexo desktop client"
 authors = ["Ulises Perez"]
 edition = "2021"
