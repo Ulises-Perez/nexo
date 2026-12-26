@@ -30,6 +30,10 @@ const corsOptions: cors.CorsOptions = {
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'],
     allowedHeaders: ['Content-Type', 'Authorization'],
     credentials: true,
+    // Cada request del cliente lleva Authorization, así que el navegador manda
+    // antes un OPTIONS. Sin este header Chromium lo recuerda solo 5 s y casi
+    // toda llamada paga dos viajes de red; 7200 s es el máximo que respeta.
+    maxAge: 7200,
 };
 
 app.use(cors(corsOptions));

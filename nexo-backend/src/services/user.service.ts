@@ -210,36 +210,28 @@ export async function removeConnection(userId: string, connectionId: string) {
     return { ok: true };
 }
 
+// Users who are friends with `userId` (a friendship can store them on either side).
+const friendOf = (userId: string) => ({
+    OR: [
+        { friendsA: { some: { userBId: userId } } },
+        { friendsB: { some: { userAId: userId } } },
+    ],
+});
+
+// Both "in common" lists are a single query each: the intersection is done by
+// the database instead of loading both sides and then asking again for the rows.
 export async function getMutualFriends(userId: string, targetId: string) {
-    const [myFriendIds, targetFriendIds] = await Promise.all([
-        getFriendIds(userId),
-        getFriendIds(targetId),
-    ]);
-
-    const targetSet = new Set(targetFriendIds);
-    const mutualIds = myFriendIds.filter((fid) => targetSet.has(fid) && fid !== userId && fid !== targetId);
-
-    if (mutualIds.length === 0) return [];
-
     return prisma.user.findMany({
-        where: { id: { in: mutualIds } },
+        where: { id: { notIn: [userId, targetId] }, AND: [friendOf(userId), friendOf(targetId)] },
         select: USER_SUMMARY_SELECT,
     });
 }
 
 export async function getMutualCommunities(userId: string, targetId: string) {
-    const [myCommunityIds, targetCommunityIds] = await Promise.all([
-        getCommunityIds(userId),
-        getCommunityIds(targetId),
-    ]);
-
-    const targetSet = new Set(targetCommunityIds);
-    const mutualCommunityIds = myCommunityIds.filter((cid) => targetSet.has(cid));
-
-    if (mutualCommunityIds.length === 0) return [];
-
     return prisma.community.findMany({
-        where: { id: { in: mutualCommunityIds } },
+        where: {
+            AND: [{ members: { some: { userId } } }, { members: { some: { userId: targetId } } }],
+        },
         select: { id: true, name: true, iconUrl: true },
     });
 }
