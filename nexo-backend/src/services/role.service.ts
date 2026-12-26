@@ -1,12 +1,12 @@
 import { prisma } from '../db/prisma';
 import {
-    Permissions,
     ALL_PERMISSIONS,
     requireMember,
     requirePermission,
     getHighestRolePosition,
     canManageMember,
     canManageRole,
+    MemberContext,
 } from '../lib/permissions';
 import { emitCommunityUpdated } from '../sockets/io';
 import { forbidden, notFound } from '../lib/errors';
@@ -18,12 +18,13 @@ function sanitizePermissions(permissions: number | undefined): number {
     return (permissions ?? 0) & ALL_PERMISSIONS;
 }
 
-// Only the owner (or an actor who already holds ADMINISTRATOR) may grant it.
-function stripAdminIfUnauthorized(perms: number, ctx: { isOwner: boolean; permissions: number }): number {
-    if ((perms & Permissions.ADMINISTRATOR) && !ctx.isOwner && !(ctx.permissions & Permissions.ADMINISTRATOR)) {
-        return perms & ~Permissions.ADMINISTRATOR;
+// A non-owner can only add or remove permissions they hold themselves, so that
+// managing a lower role never gives anyone more than the actor already has.
+// Owners and administrators hold every bit.
+function assertCanChangePermissions(ctx: MemberContext, before: number, after: number): void {
+    if ((before ^ after) & ~ctx.permissions) {
+        throw forbidden('You can only grant or revoke permissions you have');
     }
-    return perms;
 }
 
 export async function getRoles(userId: string, communityId: string) {
@@ -39,22 +40,27 @@ export async function getRoles(userId: string, communityId: string) {
 export async function createRole(userId: string, communityId: string, input: CreateRoleInput) {
     const ctx = await requirePermission(userId, communityId, 'MANAGE_ROLES');
 
-    const perms = stripAdminIfUnauthorized(sanitizePermissions(input.permissions), ctx);
+    const perms = sanitizePermissions(input.permissions);
+    assertCanChangePermissions(ctx, 0, perms);
 
-    const lastRole = await prisma.role.findFirst({
-        where: { communityId },
-        orderBy: { position: 'desc' },
-    });
+    const data = { communityId, name: input.name, color: input.color ?? null, permissions: perms };
 
-    const role = await prisma.role.create({
-        data: {
-            communityId,
-            name: input.name,
-            color: input.color ?? null,
-            permissions: perms,
-            position: (lastRole?.position ?? -1) + 1,
-        },
-    });
+    // The owner's new roles go on top. Anyone else's go to the bottom: they
+    // stay below the creator's highest role (so the creator can manage them)
+    // and never outrank an existing role.
+    let role;
+    if (ctx.isOwner) {
+        const lastRole = await prisma.role.findFirst({
+            where: { communityId },
+            orderBy: { position: 'desc' },
+        });
+        role = await prisma.role.create({ data: { ...data, position: (lastRole?.position ?? -1) + 1 } });
+    } else {
+        [, role] = await prisma.$transaction([
+            prisma.role.updateMany({ where: { communityId }, data: { position: { increment: 1 } } }),
+            prisma.role.create({ data: { ...data, position: 0 } }),
+        ]);
+    }
 
     emitCommunityUpdated(communityId, {
         type: 'role.created',
@@ -78,13 +84,12 @@ export async function updateRole(userId: string, communityId: string, roleId: st
 
     // Zod's `.optional()` yields `undefined` for an absent key, and Prisma
     // skips undefined-valued keys, so the input can be spread directly;
-    // only `permissions` needs its sanitize/strip step applied.
-    const data = {
-        ...input,
-        ...(input.permissions !== undefined
-            ? { permissions: stripAdminIfUnauthorized(sanitizePermissions(input.permissions), ctx) }
-            : {}),
-    };
+    // only `permissions` needs to be sanitized and checked.
+    const data = { ...input };
+    if (input.permissions !== undefined) {
+        data.permissions = sanitizePermissions(input.permissions);
+        assertCanChangePermissions(ctx, role.permissions, data.permissions);
+    }
 
     const updated = await prisma.role.update({ where: { id: roleId }, data });
 
