@@ -18,7 +18,8 @@ export class ChannelController {
         // skips this write entirely. Fire-and-forget, off the critical path:
         // the response is already sent, so this never adds latency to a
         // fetch/revalidate poll.
-        if (isDM) {
+        // `peek` is the app preloading a conversation the user has not opened.
+        if (isDM && !query.peek) {
             channelService.markChannelRead(channelId, userId)
                 .catch(err => console.error('[ChannelController - getMessages markRead Error]', err));
         }

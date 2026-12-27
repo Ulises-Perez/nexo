@@ -1,9 +1,10 @@
-import { ref, type Ref } from 'vue';
+import { ref, watch, type Ref } from 'vue';
 import type { Socket } from 'socket.io-client';
 import { useAuthStore } from '../auth';
 import { useCommunityStore } from '../community';
 import api from '../../api/axios';
-import { hydrateCache, persistCache, clearPersistedCache, NEXO_CACHE_DM_CONVERSATIONS_KEY, NEXO_LAST_LOCATION_KEY } from '../../composables/persistedCache';
+import { toast } from '../../composables/useToast';
+import { hydrateCache, persistCache, clearPersistedCache, NEXO_CACHE_DM_CONVERSATIONS_KEY, NEXO_CACHE_DM_PREVIEWS_KEY, NEXO_LAST_LOCATION_KEY } from '../../composables/persistedCache';
 import type { ChatMessage, DMConversation, DMFriend, LastMessage } from './types';
 import type { RichProfileFields } from './socketHandlers';
 
@@ -31,18 +32,25 @@ export function useDMState(deps: DMStateDeps) {
     // channelId lookups go through a `.find()` over this instead of a
     // separate Map — the list is small (one entry per DM ever opened).
     // Seeded from the persisted cache for an instant sidebar paint;
-    // fetchDMConversations() always revalidates right after. lastMessages/
-    // unreadCounts below are Maps derived from that response — not persisted,
-    // they repopulate from the same revalidation.
+    // fetchDMConversations() always revalidates right after. lastMessages is
+    // persisted too so the previews don't flash "Sin mensajes" on boot;
+    // unread counts are not, a stale badge would be misleading.
     const conversations = ref<DMConversation[]>(hydrateCache<DMConversation[]>(NEXO_CACHE_DM_CONVERSATIONS_KEY, 1) ?? []);
     // Unread counts: friendId -> count
     const unreadCounts = ref<Map<string, number>>(new Map());
     // Last messages: friendId -> LastMessage
-    const lastMessages = ref<Map<string, LastMessage>>(new Map());
+    const lastMessages = ref<Map<string, LastMessage>>(
+        new Map(hydrateCache<Array<[string, LastMessage]>>(NEXO_CACHE_DM_PREVIEWS_KEY, 1) ?? [])
+    );
+    watch(lastMessages, (map) => persistCache(NEXO_CACHE_DM_PREVIEWS_KEY, 1, Array.from(map)), { deep: true });
 
     // Usuarios escribiendo en el canal activo: userId -> username
     const typingUsers = ref<Map<string, string>>(new Map());
     const typingTimers = new Map<string, ReturnType<typeof setTimeout>>();
+    // ¿La lista ya vino del servidor en esta sesión? (no solo del caché local)
+    let conversationsSynced = false;
+    // ¿Ya terminó el primer fetch? Antes, una lista vacía significa "cargando".
+    const hasFetchedConversations = ref(false);
     // Evita refetches redundantes de la lista de DMs ante ráfagas de mensajes.
     let isResyncingConversations = false;
 
@@ -124,10 +132,13 @@ export function useDMState(deps: DMStateDeps) {
                 });
 
                 conversations.value = nextConversations;
+                conversationsSynced = true;
                 persistCache(NEXO_CACHE_DM_CONVERSATIONS_KEY, 1, conversations.value);
             }
         } catch (error: any) {
             console.error('[FETCH] Error fetching DM conversations:', error.response?.status, error);
+        } finally {
+            hasFetchedConversations.value = true;
         }
     };
 
@@ -173,15 +184,14 @@ export function useDMState(deps: DMStateDeps) {
         const seq = ++openDMSeq;
 
         // Canal ya conocido (p. ej. un DM que ya está en el sidebar): activar
-        // de inmediato sin esperar red. El POST igual se dispara en segundo
-        // plano solo por su efecto de "des-ocultar" el DM en el backend si el
-        // usuario lo había cerrado antes — no bloquea la UI. Una conversación
-        // oculta no está en `conversations` (hideConversation la filtra), así
-        // que reabrirla pasa por el POST esperado de abajo en vez de este
-        // camino rápido — aceptado.
+        // de inmediato sin esperar red. Una conversación oculta no está en
+        // `conversations`, así que reabrirla pasa por el POST de abajo. El POST
+        // en segundo plano solo hace falta mientras la lista venga del caché
+        // local, que puede incluir un DM ocultado desde otro equipo.
         const known = conversations.value.find(c => c.friend.id === friend.id);
         if (known) {
             activateDM(friend, known.channelId);
+            if (conversationsSynced) return;
             api.post(`/friends/dm/${friend.id}`).catch(error => {
                 console.error('[OPENDM] Error re-sincronizando DM:', error.response?.status, error);
             });
@@ -254,16 +264,19 @@ export function useDMState(deps: DMStateDeps) {
     // Ocultar una conversación DM solo para el usuario actual (persistente en backend).
     // Reaparece cuando llega un nuevo mensaje (el backend resetea los flags).
     const hideConversation = async (channelId: string) => {
+        const hidden = conversations.value.find(c => c.channelId === channelId);
+        conversations.value = conversations.value.filter(c => c.channelId !== channelId);
+
+        // Si era la conversación activa, cerrarla
+        if (activeChannelId.value === channelId) {
+            closeDM();
+        }
         try {
             await api.patch(`/friends/dm/conversations/${channelId}/hide`);
-            conversations.value = conversations.value.filter(c => c.channelId !== channelId);
-
-            // Si era la conversación activa, cerrarla
-            if (activeChannelId.value === channelId) {
-                closeDM();
-            }
         } catch (error: any) {
             console.error('[HIDE] Error ocultando conversación:', error.response?.status, error);
+            if (hidden) addDMConversationIfMissing(channelId, hidden.friend);
+            toast.error('No se pudo ocultar la conversación.');
         }
     };
 
@@ -360,17 +373,20 @@ export function useDMState(deps: DMStateDeps) {
     const reset = () => {
         clearTyping();
         isResyncingConversations = false;
+        conversationsSynced = false;
+        hasFetchedConversations.value = false;
 
         conversations.value = [];
         unreadCounts.value.clear();
         lastMessages.value.clear();
         activeDMUser.value = null;
-        clearPersistedCache(NEXO_CACHE_DM_CONVERSATIONS_KEY);
+        clearPersistedCache(NEXO_CACHE_DM_CONVERSATIONS_KEY, NEXO_CACHE_DM_PREVIEWS_KEY);
     };
 
     return {
         activeDMUser,
         conversations,
+        hasFetchedConversations,
         unreadCounts,
         lastMessages,
         typingUsers,

@@ -28,6 +28,8 @@
       :aria-current="community.id === activeCommunityId ? 'true' : undefined"
       :title="community.name"
       @click="emit('select-community', community.id)"
+      @pointerenter="prefetchCommunity(community.id)"
+      @pointerleave="cancelPrefetch"
     >
       <img
         v-if="community.iconUrl"
@@ -61,6 +63,7 @@
 import { computed } from 'vue';
 import { useCommunityStore } from '../stores/community';
 import { useChatStore } from '../stores/chat';
+import { prefetchCommunity, cancelPrefetch } from '../composables/prefetch';
 
 // The rail is the context selector: Home on top, then one tile per community.
 // It reads the stores directly so the active state can never drift from what

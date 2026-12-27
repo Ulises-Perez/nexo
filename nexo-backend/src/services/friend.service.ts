@@ -30,19 +30,22 @@ export async function sendRequest(senderId: string, receiverId: string) {
         throw badRequest('Cannot send a friend request to yourself');
     }
 
-    const receiver = await prisma.user.findUnique({ where: { id: receiverId }, select: { id: true } });
+    // Independent pre-checks: read them together, then judge them in order.
+    const [receiver, existingRequest, existingFriendship] = await Promise.all([
+        prisma.user.findUnique({ where: { id: receiverId }, select: { id: true } }),
+        prisma.friendRequest.findFirst({
+            where: {
+                OR: [
+                    { senderId, receiverId },
+                    { senderId: receiverId, receiverId: senderId }
+                ]
+            }
+        }),
+        prisma.friendship.findFirst({ where: pairWhere(senderId, receiverId) }),
+    ]);
     if (!receiver) {
         throw notFound('User not found');
     }
-
-    const existingRequest = await prisma.friendRequest.findFirst({
-        where: {
-            OR: [
-                { senderId, receiverId },
-                { senderId: receiverId, receiverId: senderId }
-            ]
-        }
-    });
 
     if (existingRequest) {
         if (existingRequest.status === 'REJECTED') {
@@ -52,10 +55,6 @@ export async function sendRequest(senderId: string, receiverId: string) {
             throw conflict('A friend request already exists between you and this user');
         }
     }
-
-    const existingFriendship = await prisma.friendship.findFirst({
-        where: pairWhere(senderId, receiverId)
-    });
 
     if (existingFriendship) {
         throw conflict('You are already friends with this user');
@@ -269,20 +268,20 @@ export async function getOrCreateDM(userId: string, otherUserId: string) {
         throw badRequest('Cannot create a DM with yourself');
     }
 
-    const otherUser = await prisma.user.findUnique({
-        where: { id: otherUserId },
-        select: USER_SUMMARY_SELECT
-    });
+    const [otherUser, existingConversation] = await Promise.all([
+        prisma.user.findUnique({ where: { id: otherUserId }, select: USER_SUMMARY_SELECT }),
+        prisma.conversation.findFirst({
+            where: pairWhere(userId, otherUserId),
+            include: { channel: true }
+        }),
+    ]);
 
     if (!otherUser) {
         throw notFound('User not found');
     }
 
     // Any authenticated user can start a DM with another user, no friendship required.
-    let conversation = await prisma.conversation.findFirst({
-        where: pairWhere(userId, otherUserId),
-        include: { channel: true }
-    });
+    let conversation = existingConversation;
 
     let isNew = false;
     if (!conversation) {
@@ -359,87 +358,95 @@ export async function getOrCreateDM(userId: string, otherUserId: string) {
 }
 
 export async function getDMConversations(userId: string) {
-    const conversations = await prisma.conversation.findMany({
-        where: {
-            OR: [
-                { userAId: userId, hiddenForA: false },
-                { userBId: userId, hiddenForB: false }
-            ]
-        },
-        include: {
-            userA: { select: USER_SUMMARY_SELECT },
-            userB: { select: USER_SUMMARY_SELECT },
-            channel: {
-                include: {
-                    messages: {
-                        orderBy: { createdAt: 'desc' },
-                        take: 1,
-                        select: {
-                            content: true,
-                            userId: true,
-                            createdAt: true
+    const visibleToUser = {
+        OR: [
+            { userAId: userId, hiddenForA: false },
+            { userBId: userId, hiddenForB: false }
+        ]
+    };
+
+    // The unread counts filter by the same conversations through the relation,
+    // so both queries run at once instead of one after the other.
+    const [conversations, unreadGroups] = await Promise.all([
+        prisma.conversation.findMany({
+            where: visibleToUser,
+            include: {
+                userA: { select: USER_SUMMARY_SELECT },
+                userB: { select: USER_SUMMARY_SELECT },
+                channel: {
+                    include: {
+                        messages: {
+                            orderBy: { createdAt: 'desc' },
+                            take: 1,
+                            select: {
+                                content: true,
+                                userId: true,
+                                createdAt: true,
+                                readAt: true
+                            }
                         }
                     }
                 }
             }
-        }
-    });
-
-    const channelIds = conversations.map((c) => c.channelId);
-
-    // Group by channelId to get the unread count and the timestamp of the
-    // last unread message per channel without loading every unread row.
-    const lastUnreadByChannel = new Map<string, { content: string; isMine: boolean; createdAt: Date }>();
-    const unreadCountsMap = new Map<string, number>();
-
-    if (channelIds.length > 0) {
-        const unreadGroups = await prisma.message.groupBy({
+        }),
+        prisma.message.groupBy({
             by: ['channelId'],
             where: {
-                channelId: { in: channelIds },
+                channel: { conversation: { is: visibleToUser } },
                 userId: { not: userId },
                 readAt: null
             },
             _count: { _all: true },
             _max: { createdAt: true }
-        });
+        }),
+    ]);
 
-        unreadGroups.forEach((g) => {
-            unreadCountsMap.set(g.channelId, g._count._all);
-        });
+    const lastUnreadByChannel = new Map<string, { content: string; isMine: boolean; createdAt: Date }>();
+    const unreadCountsMap = new Map<string, number>();
+    unreadGroups.forEach((g) => unreadCountsMap.set(g.channelId, g._count._all));
 
-        if (unreadGroups.length > 0) {
-            // Fetch only the last unread message's content per channel,
-            // matched by the createdAt found above.
-            const lastUnreadMessages = await prisma.message.findMany({
-                where: {
-                    OR: unreadGroups.map((g) => ({
-                        channelId: g.channelId,
-                        userId: { not: userId },
-                        readAt: null,
-                        createdAt: g._max.createdAt as Date
-                    }))
-                },
-                select: {
-                    channelId: true,
-                    content: true,
-                    createdAt: true
-                }
-            });
-
-            lastUnreadMessages.forEach((msg) => {
-                // If two messages in the same channel share the exact same
-                // createdAt, keep the first one encountered (same approximate
-                // behavior as before).
-                if (!lastUnreadByChannel.has(msg.channelId)) {
-                    lastUnreadByChannel.set(msg.channelId, {
-                        content: msg.content,
-                        isMine: false,
-                        createdAt: msg.createdAt
-                    });
-                }
-            });
+    // Usually the last message of the channel IS the last unread one; only the
+    // channels where it isn't (the user wrote after it) need another query.
+    const lastMessageByChannel = new Map(conversations.map((c) => [c.channelId, c.channel.messages[0]]));
+    const needsLookup = unreadGroups.filter((g) => {
+        const last = lastMessageByChannel.get(g.channelId);
+        if (last && last.userId !== userId && last.readAt === null) {
+            lastUnreadByChannel.set(g.channelId, { content: last.content, isMine: false, createdAt: last.createdAt });
+            return false;
         }
+        return true;
+    });
+
+    if (needsLookup.length > 0) {
+        // Fetch only the last unread message's content per channel,
+        // matched by the createdAt found above.
+        const lastUnreadMessages = await prisma.message.findMany({
+            where: {
+                OR: needsLookup.map((g) => ({
+                    channelId: g.channelId,
+                    userId: { not: userId },
+                    readAt: null,
+                    createdAt: g._max.createdAt as Date
+                }))
+            },
+            select: {
+                channelId: true,
+                content: true,
+                createdAt: true
+            }
+        });
+
+        lastUnreadMessages.forEach((msg) => {
+            // If two messages in the same channel share the exact same
+            // createdAt, keep the first one encountered.
+            if (!lastUnreadByChannel.has(msg.channelId)) {
+                lastUnreadByChannel.set(msg.channelId, {
+                    content: msg.content,
+                    isMine: false,
+                    createdAt: msg.createdAt
+                });
+            }
+        });
     }
 
     const result = conversations.map((conv) => {

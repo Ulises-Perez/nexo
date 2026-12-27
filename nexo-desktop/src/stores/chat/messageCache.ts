@@ -220,6 +220,17 @@ export function useMessageCache(deps: MessageCacheDeps) {
         }
 
         loadingChannels.value.add(channelId);
+        // Si ya se estaba precargando, esperar esa respuesta en vez de pedirla
+        // dos veces; la revalidación marca leído y trae lo que haya llegado.
+        const preload = prefetching.get(channelId);
+        if (preload) {
+            await preload;
+            if (messageCache.value.has(channelId)) {
+                loadingChannels.value.delete(channelId);
+                void revalidateMessages(channelId);
+                return;
+            }
+        }
         try {
             // Página más reciente: el server ya devuelve orden ascendente.
             const response = await api.get(`/channels/${channelId}/messages?limit=${PAGE_SIZE}`);
@@ -355,6 +366,7 @@ export function useMessageCache(deps: MessageCacheDeps) {
     };
 
     const applyMessageUpdated = (message: ChatMessage) => {
+        pendingMutations.delete(message.id);
         const cached = messageCache.value.get(message.channelId);
         if (!cached) return;
         const index = cached.findIndex(m => m.id === message.id);
@@ -365,11 +377,85 @@ export function useMessageCache(deps: MessageCacheDeps) {
     };
 
     const applyMessageDeleted = (data: { messageId: string; channelId: string }) => {
+        pendingMutations.delete(data.messageId);
         const cached = messageCache.value.get(data.channelId);
         if (!cached) return;
         const next = cached.filter(m => m.id !== data.messageId);
         touchCacheEntry(data.channelId, next);
     };
+
+    // Ediciones y borrados ya visibles en pantalla que el servidor aún no
+    // confirmó (ack o broadcast): messageId -> cómo deshacerlos.
+    const pendingMutations = new Map<string, () => void>();
+
+    const editOptimistically = (channelId: string, messageId: string, content: string) => {
+        const msg = messageCache.value.get(channelId)?.find(m => m.id === messageId);
+        if (!msg) return;
+        const before = { content: msg.content, isEdited: msg.isEdited };
+        if (!pendingMutations.has(messageId)) {
+            pendingMutations.set(messageId, () => {
+                const current = messageCache.value.get(channelId)?.find(m => m.id === messageId);
+                if (current) Object.assign(current, before);
+            });
+        }
+        msg.content = content;
+        msg.isEdited = true;
+        schedulePersistMessages();
+    };
+
+    const deleteOptimistically = (channelId: string, messageId: string) => {
+        const list = messageCache.value.get(channelId);
+        const removed = list?.find(m => m.id === messageId);
+        if (!list || !removed) return;
+        pendingMutations.set(messageId, () => {
+            const current = messageCache.value.get(channelId);
+            if (current) touchCacheEntry(channelId, mergeById(current, [removed]));
+        });
+        touchCacheEntry(channelId, list.filter(m => m.id !== messageId));
+    };
+
+    const isMutationPending = (messageId: string): boolean => pendingMutations.has(messageId);
+    const confirmMutation = (messageId: string) => { pendingMutations.delete(messageId); };
+
+    // El servidor rechazó el cambio o no respondió: se deshace en pantalla y se
+    // vuelve a pedir la última página, que es la fuente de verdad.
+    const revertMutation = (channelId: string, messageId: string) => {
+        pendingMutations.get(messageId)?.();
+        pendingMutations.delete(messageId);
+        schedulePersistMessages();
+        void revalidateMessages(channelId);
+    };
+
+    // Precarga (hover o tiempo ocioso) de un canal que aún no está en memoria.
+    // No marca nada como leído (peek) ni cuenta como revalidado: al abrirlo se
+    // pinta al instante y se revalida como cualquier otro canal en caché.
+    const prefetching = new Map<string, Promise<void>>();
+    const prefetchMessages = (channelId: string): Promise<void> => {
+        const authStore = useAuthStore();
+        const token = authStore.token;
+        const running = prefetching.get(channelId);
+        if (running) return running;
+        if (!token || messageCache.value.has(channelId) || loadingChannels.value.has(channelId)) return Promise.resolve();
+
+        const request: Promise<void> = api
+            .get(`/channels/${channelId}/messages?limit=${PAGE_SIZE}&peek=1`)
+            .then((response) => {
+                const data = response.data as ChatMessage[];
+                // Descartar si cambió la sesión, se perdió el acceso o el canal
+                // ya se cargó por otra vía.
+                if (authStore.token !== token || prefetching.get(channelId) !== request) return;
+                if (messageCache.value.has(channelId)) return;
+                touchCacheEntry(channelId, data);
+                hasMoreOlder.value.set(channelId, data.length === PAGE_SIZE);
+            })
+            .catch((error: any) => console.error('[PREFETCH] Error:', error.response?.status, error))
+            .finally(() => {
+                if (prefetching.get(channelId) === request) prefetching.delete(channelId);
+            });
+        prefetching.set(channelId, request);
+        return request;
+    };
+    const hasRoomToPrefetch = () => messageCache.value.size < MAX_CACHED_CHANNELS;
 
     // Drops full cache state for the given channel ids (or clears everything
     // when the channel set is unknown/null) — used both when a single channel
@@ -379,11 +465,13 @@ export function useMessageCache(deps: MessageCacheDeps) {
     const purgeChannels = (channelIds: string[] | null) => {
         if (channelIds) {
             for (const id of channelIds) {
+                prefetching.delete(id);
                 messageCache.value.delete(id);
                 hasMoreOlder.value.delete(id);
                 lastFetchedAt.value.delete(id);
             }
         } else {
+            prefetching.clear();
             messageCache.value.clear();
             lastFetchedAt.value.clear();
         }
@@ -397,6 +485,8 @@ export function useMessageCache(deps: MessageCacheDeps) {
             persistMessagesTimer = null;
         }
         pendingSends.clear();
+        pendingMutations.clear();
+        prefetching.clear();
         loadingOlder.clear();
 
         messageCache.value.clear();
@@ -425,6 +515,13 @@ export function useMessageCache(deps: MessageCacheDeps) {
         applyMessageUpdated,
         applyMessageDeleted,
         applyUserUpdate,
+        editOptimistically,
+        deleteOptimistically,
+        isMutationPending,
+        confirmMutation,
+        revertMutation,
+        prefetchMessages,
+        hasRoomToPrefetch,
         purgeChannels,
         persistNow,
         reset,

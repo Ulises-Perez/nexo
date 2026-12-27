@@ -608,36 +608,37 @@ const sendMessage = async () => {
   profileStore.close();
 };
 
+// El botón muestra el nuevo estado al instante y vuelve atrás si el servidor
+// rechaza la acción (salvo que el modal ya esté mostrando a otra persona).
+const applyFriendAction = async (
+  next: FriendStatus,
+  action: () => Promise<{ success: boolean; error?: string }>,
+) => {
+  const userId = loadedUserId.value;
+  const previous = friendStatus.value;
+  friendStatus.value = next;
+  const result = await action();
+  if (result.success) return;
+  if (loadedUserId.value === userId) friendStatus.value = previous;
+  toast.error(result.error ?? 'No se pudo completar la acción');
+};
+
 const handleFriendAction = async () => {
   const target = user.value;
   if (!target) return;
 
   if (friendStatus.value === 'none') {
-    const result = await friendsStore.sendFriendRequest(target.id);
-    if (result.success) {
-      friendStatus.value = 'pending_sent';
-    } else {
-      toast.error(result.error);
-    }
+    await applyFriendAction('pending_sent', () => friendsStore.sendFriendRequest(target.id));
   } else if (friendStatus.value === 'pending_received' && friendRequestId.value) {
-    const result = await friendsStore.acceptRequest(friendRequestId.value);
-    if (result.success) {
-      friendStatus.value = 'friends';
-    } else {
-      toast.error(result.error);
-    }
+    const requestId = friendRequestId.value;
+    await applyFriendAction('friends', () => friendsStore.acceptRequest(requestId));
   } else if (friendStatus.value === 'friends') {
     const confirmed = await dialog.confirm({
       message: `¿Eliminar a ${target.username} de tus amigos?`,
       danger: true,
     });
     if (!confirmed) return;
-    const result = await friendsStore.removeFriend(target.id);
-    if (result.success) {
-      friendStatus.value = 'none';
-    } else {
-      toast.error(result.error);
-    }
+    await applyFriendAction('none', () => friendsStore.removeFriend(target.id));
   }
 };
 

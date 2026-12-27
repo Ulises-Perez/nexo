@@ -24,6 +24,8 @@ export const updateCategorySchema = z.object({
 export const getMessagesQuerySchema = z.object({
     before: uuid.optional(),
     limit: z.coerce.number().int().min(1).max(100).default(50),
+    // Precarga de la app: trae el historial sin marcar la conversación como leída.
+    peek: z.enum(['1']).optional(),
 });
 
 export type CreateChannelInput = z.infer<typeof createChannelSchema>;

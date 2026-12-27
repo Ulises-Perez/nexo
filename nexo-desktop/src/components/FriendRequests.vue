@@ -34,14 +34,14 @@
               <button
                 type="button"
                 class="bg-app-accent hover:bg-app-accentHover text-white text-[11.5px] font-medium px-3 py-1.5 rounded-custom transition-colors focus-visible:ring-2 focus-visible:ring-app-accent/60"
-                @click="friendsStore.acceptRequest(request.id)"
+                @click="respond(friendsStore.acceptRequest(request.id))"
               >
                 Aceptar
               </button>
               <button
                 type="button"
                 class="bg-white/[0.06] hover:bg-white/[0.1] text-app-textSecondary hover:text-white text-[11.5px] font-medium px-3 py-1.5 rounded-custom transition-colors focus-visible:ring-2 focus-visible:ring-app-accent/60"
-                @click="friendsStore.rejectRequest(request.id)"
+                @click="respond(friendsStore.rejectRequest(request.id))"
               >
                 Rechazar
               </button>
@@ -58,15 +58,18 @@ import { onMounted } from 'vue';
 import { useFriendsStore } from '../stores/friends';
 import { useAuthStore } from '../stores/auth';
 import UserAvatar from './UserAvatar.vue';
+import { toast } from '../composables/useToast';
 
 const friendsStore = useFriendsStore();
 const authStore = useAuthStore();
 
+const respond = async (action: Promise<{ success: boolean; error?: string }>) => {
+  const result = await action;
+  if (!result.success) toast.error(result.error ?? 'No se pudo responder la solicitud');
+};
+
 onMounted(async () => {
-  // Cargar las solicitudes pendientes si todavía no se trajeron.
   if (!authStore.token) return;
-  if (friendsStore.pendingRequests.length === 0) {
-    await friendsStore.fetchPendingRequests();
-  }
+  await friendsStore.ensureLoaded();
 });
 </script>

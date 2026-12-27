@@ -5,9 +5,9 @@ import {
     Permissions,
     getMemberContext,
     hasPermission,
-    getCommunityIdOfChannel,
     getChannelSendContext,
     getChannelAccessContext,
+    type SendContext,
 } from '../lib/permissions';
 import { MAX_ATTACHMENTS_PER_MESSAGE, MAX_MESSAGE_LENGTH, validateAttachmentInput, type AttachmentInput } from '../lib/attachments';
 import { collectAttachmentKeys, hasKeysOwnedByOthers, purgeAttachmentObjects } from '../lib/attachmentCleanup';
@@ -31,6 +31,9 @@ import { takeMessageSlot } from '../config/rateLimit';
 // flap and the database is not written twice.
 const OFFLINE_GRACE_MS = 8000;
 const pendingOffline = new Map<string, NodeJS.Timeout>();
+
+// Author fields every realtime message payload carries.
+const MESSAGE_AUTHOR_SELECT = { id: true, username: true, avatarUrl: true, status: true } as const;
 
 const updateUserStatus = async (userId: string, status: string) => {
     await prisma.user.update({
@@ -76,6 +79,16 @@ const announceOffline = async (io: Server, userId: string) => {
     } catch (error) {
         console.error('[Socket.io] Error notificando offline:', error);
     }
+};
+
+// Same audience as emitToChannelMembers, from an access context the caller
+// already has, so it costs no extra query.
+const emitToAudience = (io: Server, channelId: string, ctx: SendContext, event: string, payload: unknown) => {
+    if (ctx.kind === 'dm') {
+        io.to([`user:${ctx.userAId}`, `user:${ctx.userBId}`]).emit(event, payload);
+        return;
+    }
+    io.to(channelId).emit(event, payload);
 };
 
 // Route a message event to the right realtime audience.
@@ -263,32 +276,34 @@ export const setupSockets = (io: Server) => {
                     return;
                 }
 
-                const newMessage = await prisma.message.create({
-                    data: {
-                        content,
-                        channelId,
-                        userId,
-                        attachments: attachments.length > 0 ? {
-                            create: attachments.map(att => ({
-                                name: att.name,
-                                size: att.size,
-                                mimeType: att.mimeType,
-                                url: att.url,
-                                objectKey: att.objectKey,
-                                type: att.type
-                            }))
-                        } : undefined
-                    },
-                    include: {
-                        user: {
-                            select: { id: true, username: true, avatarUrl: true, status: true }
+                // El autor se lee en paralelo con el INSERT en vez de incluirlo en
+                // el create: un create anidado abre una transacción (BEGIN,
+                // INSERT, SELECT, COMMIT) y cada paso es un viaje a la base.
+                const [created, author] = await Promise.all([
+                    prisma.message.create({
+                        data: {
+                            content,
+                            channelId,
+                            userId,
+                            attachments: attachments.length > 0 ? {
+                                create: attachments.map(att => ({
+                                    name: att.name,
+                                    size: att.size,
+                                    mimeType: att.mimeType,
+                                    url: att.url,
+                                    objectKey: att.objectKey,
+                                    type: att.type
+                                }))
+                            } : undefined
                         },
                         // Only join the attachments table when the message actually
                         // has any — skips an empty-array round trip on the common
                         // text-only message.
-                        ...(attachments.length > 0 ? { attachments: true } : {})
-                    }
-                });
+                        ...(attachments.length > 0 ? { include: { attachments: true } } : {})
+                    }),
+                    prisma.user.findUnique({ where: { id: userId }, select: MESSAGE_AUTHOR_SELECT }),
+                ]);
+                const newMessage = { ...created, user: author };
 
                 // Persistido: la subida termina acá. Fallas de entrega en tiempo real
                 // (broadcast) no deben tumbar el ack.
@@ -326,57 +341,88 @@ export const setupSockets = (io: Server) => {
             }
         });
 
-        // Editar un mensaje propio
-        on('edit_message', async (data: { messageId: string; content: string }) => {
+        // Editar un mensaje propio. El ack es opcional (clientes anteriores no lo
+        // mandan); el actual lo usa para revertir su cambio optimista.
+        on('edit_message', async (
+            data: { messageId: string; content: string },
+            ack?: (res: { ok: boolean }) => void
+        ) => {
+            const respond = (ok: boolean) => { if (typeof ack === 'function') ack({ ok }); };
             const { messageId, content } = data ?? {};
-            if (typeof messageId !== 'string' || !messageId) return;
-            if (typeof content !== 'string' || content.trim() === '' || content.length > MAX_MESSAGE_LENGTH) return;
+            if (typeof messageId !== 'string' || !messageId) return respond(false);
+            if (typeof content !== 'string' || content.trim() === '' || content.length > MAX_MESSAGE_LENGTH) return respond(false);
 
-            const message = await prisma.message.findUnique({
-                where: { id: messageId },
-                select: { userId: true, channelId: true }
-            });
-            if (!message || message.userId !== userId) return;
-            // Authorship is not enough: after leaving, a kick or a ban the
-            // author no longer has access to the channel.
-            if (!await getChannelAccessContext(userId, message.channelId)) return;
+            try {
+                // Autor y adjuntos no cambian al editar: se traen con el chequeo
+                // de autoría y así el UPDATE es una sola sentencia.
+                const message = await prisma.message.findUnique({
+                    where: { id: messageId },
+                    select: {
+                        userId: true,
+                        channelId: true,
+                        user: { select: MESSAGE_AUTHOR_SELECT },
+                        attachments: true,
+                    }
+                });
+                if (!message || message.userId !== userId) return respond(false);
+                // Authorship is not enough: after leaving, a kick or a ban the
+                // author no longer has access to the channel.
+                const access = await getChannelAccessContext(userId, message.channelId);
+                if (!access) return respond(false);
 
-            const updated = await prisma.message.update({
-                where: { id: messageId },
-                data: { content: content.trim(), isEdited: true },
-                include: {
-                    user: {
-                        select: { id: true, username: true, avatarUrl: true, status: true }
-                    },
-                    attachments: true
-                }
-            });
-
-            await emitToChannelMembers(io, message.channelId, 'message_updated', updated);
+                const updated = await prisma.message.update({
+                    where: { id: messageId },
+                    data: { content: content.trim(), isEdited: true },
+                });
+                respond(true);
+                emitToAudience(io, message.channelId, access, 'message_updated', {
+                    ...updated,
+                    user: message.user,
+                    attachments: message.attachments,
+                });
+            } catch (error) {
+                console.error('[Socket.io] Error editando mensaje:', error);
+                respond(false);
+            }
         });
 
         // Eliminar un mensaje (autor, o moderador con MANAGE_MESSAGES en la comunidad)
-        on('delete_message', async (data: { messageId: string }) => {
-            const { messageId } = data;
-            if (!messageId) return;
+        on('delete_message', async (
+            data: { messageId: string },
+            ack?: (res: { ok: boolean }) => void
+        ) => {
+            const respond = (ok: boolean) => { if (typeof ack === 'function') ack({ ok }); };
+            const messageId = data?.messageId;
+            if (typeof messageId !== 'string' || !messageId) return respond(false);
 
-            const message = await prisma.message.findUnique({
-                where: { id: messageId },
-                select: { userId: true, channelId: true }
-            });
-            if (!message) return;
+            try {
+                const message = await prisma.message.findUnique({
+                    where: { id: messageId },
+                    select: { userId: true, channelId: true, attachments: { select: { id: true }, take: 1 } }
+                });
+                if (!message) return respond(false);
 
-            if (message.userId !== userId) {
-                const communityId = await getCommunityIdOfChannel(message.channelId);
-                if (!communityId) return; // En DMs solo el autor puede borrar
-                const ctx = await getMemberContext(userId, communityId);
-                if (!hasPermission(ctx, Permissions.MANAGE_MESSAGES)) return;
+                const access = await getChannelAccessContext(userId, message.channelId);
+                if (message.userId !== userId) {
+                    // En DMs solo el autor puede borrar
+                    if (access?.kind !== 'community') return respond(false);
+                    const ctx = await getMemberContext(userId, access.communityId);
+                    if (!hasPermission(ctx, Permissions.MANAGE_MESSAGES)) return respond(false);
+                }
+
+                const keys = message.attachments.length > 0 ? await collectAttachmentKeys({ messageId }) : [];
+                await prisma.message.delete({ where: { id: messageId } });
+                respond(true);
+                purgeAttachmentObjects(keys);
+
+                const payload = { messageId, channelId: message.channelId };
+                if (access) emitToAudience(io, message.channelId, access, 'message_deleted', payload);
+                // Autor que ya no tiene acceso al canal: resolver la audiencia aparte.
+                else await emitToChannelMembers(io, message.channelId, 'message_deleted', payload);
+            } catch (error) {
+                console.error('[Socket.io] Error eliminando mensaje:', error);
+                respond(false);
             }
-
-            const keys = await collectAttachmentKeys({ messageId });
-            await prisma.message.delete({ where: { id: messageId } });
-            purgeAttachmentObjects(keys);
-            await emitToChannelMembers(io, message.channelId, 'message_deleted', { messageId, channelId: message.channelId });
         });
 
         // Indicador de "escribiendo..."

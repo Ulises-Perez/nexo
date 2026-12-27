@@ -232,6 +232,7 @@ import { toast } from '../composables/useToast';
 import { hydrateCache, persistCache, NEXO_LAST_LOCATION_KEY, SIDEBAR_TAB_KEY } from '../composables/persistedCache';
 import { useCommunitySwitcherState } from '../composables/communitySwitcher';
 import { useInspectorState } from '../composables/inspector';
+import { warmUpCaches, cancelPrefetch } from '../composables/prefetch';
 
 const authStore = useAuthStore();
 const chatStore = useChatStore();
@@ -262,6 +263,9 @@ const showCommunitiesOverview = () => {
 // Registered on the socket's Manager (`socket.io`) in onMounted, removed in
 // onUnmounted — the Manager can outlive a single socket instance.
 let handleVoiceReconnect: (() => void) | null = null;
+// Precarga diferida: que no compita con las peticiones del arranque.
+const WARM_UP_DELAY_MS = 1500;
+let warmUpTimer: ReturnType<typeof setTimeout> | null = null;
 
 // Modales de gestión de comunidad
 const channelModalCommunityId = ref('');
@@ -646,6 +650,8 @@ onMounted(async () => {
     return;
   }
 
+  warmUpTimer = setTimeout(() => void warmUpCaches(), WARM_UP_DELAY_MS);
+
   // A community joined via invite right before navigating here: activate it
   // now that the list is loaded — wins over the restored location.
   const pendingId = communityStore.pendingCommunityId;
@@ -675,6 +681,8 @@ onUnmounted(() => {
     (chatStore.socket as unknown as Socket).io.off('reconnect', handleVoiceReconnect);
   }
   handleVoiceReconnect = null;
+  if (warmUpTimer) clearTimeout(warmUpTimer);
+  cancelPrefetch();
   chatStore.disconnectSocket();
 });
 </script>

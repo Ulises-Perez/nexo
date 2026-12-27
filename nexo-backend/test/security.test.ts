@@ -170,3 +170,37 @@ test('edits respect the length limit and current channel access', async () => {
     await leave();
     assert.equal(await edit('after leaving'), 'edited');
 });
+
+test('edit and delete acknowledge success and refusal', async () => {
+    const { owner, member, send } = await setup();
+    const { messageId } = await send(owner, 'original');
+    const ack = (u: { socket: Socket }, event: string, content?: string) =>
+        u.socket.timeout(5000).emitWithAck(event, { messageId, content });
+
+    // A member without moderation permissions cannot touch someone else's message.
+    assert.equal((await ack(member, 'edit_message', 'hijack')).ok, false);
+    assert.equal((await ack(member, 'delete_message')).ok, false);
+    assert.equal((await ack(owner, 'edit_message', 'edited')).ok, true);
+    assert.equal((await ack(owner, 'delete_message')).ok, true);
+    assert.equal(await db.message.count({ where: { id: messageId } }), 0);
+});
+
+test('preloading a conversation does not mark it as read', async () => {
+    const { owner, member } = await setup();
+    const [userAId, userBId] = [owner.id, member.id].sort();
+    const channel = await db.channel.create({
+        data: { name: 'dm', type: 'dm', conversation: { create: { userAId, userBId } } },
+    });
+    const message = await db.message.create({ data: { channelId: channel.id, userId: owner.id, content: 'hola' } });
+    const open = async (query: string) => {
+        const res = await fetch(`${base}/api/channels/${channel.id}/messages${query}`, {
+            headers: { Authorization: `Bearer ${sign(member.id)}` },
+        });
+        assert.equal(res.status, 200);
+        await wait(200);
+        return (await db.message.findUniqueOrThrow({ where: { id: message.id } })).readAt;
+    };
+
+    assert.equal(await open('?peek=1'), null);
+    assert.notEqual(await open(''), null);
+});
